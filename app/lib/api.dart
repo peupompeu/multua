@@ -1,0 +1,214 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'models.dart';
+import 'sse.dart';
+
+/// URL da API. Defina com --dart-define=API_URL=... (no emulador Android use http://10.0.2.2:8787).
+const apiUrl = String.fromEnvironment(
+  'API_URL',
+  defaultValue: 'http://localhost:8787',
+);
+
+class ApiException implements Exception {
+  ApiException(this.status, this.message, [this.reasons = const []]);
+  final int status;
+  final String message;
+  final List<String> reasons;
+  @override
+  String toString() =>
+      reasons.isEmpty ? message : '$message: ${reasons.join(', ')}';
+}
+
+/// Evento da resposta do clone em streaming.
+sealed class ChatStreamEvent {}
+
+class ChatDelta extends ChatStreamEvent {
+  ChatDelta(this.text);
+  final String text;
+}
+
+class ChatDone extends ChatStreamEvent {}
+
+class ChatError extends ChatStreamEvent {
+  ChatError(this.message);
+  final String message;
+}
+
+class Api {
+  Api._(this._prefs);
+  static const _tokenKey = 'multua_token';
+
+  final SharedPreferences _prefs;
+  final http.Client _http = http.Client();
+
+  static Future<Api> create() async =>
+      Api._(await SharedPreferences.getInstance());
+
+  String? get token => _prefs.getString(_tokenKey);
+  bool get isLoggedIn => token != null;
+
+  Map<String, String> get _headers => {
+    'Content-Type': 'application/json',
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
+
+  Future<dynamic> _send(String method, String path, [Object? body]) async {
+    final req = http.Request(method, Uri.parse('$apiUrl$path'))
+      ..headers.addAll(_headers);
+    if (body != null) req.body = jsonEncode(body);
+    final res = await http.Response.fromStream(await _http.send(req));
+    final data = res.body.isEmpty
+        ? null
+        : jsonDecode(utf8.decode(res.bodyBytes));
+    if (res.statusCode >= 400) {
+      final err = (data is Map ? data['error'] : null) as Map?;
+      throw ApiException(
+        res.statusCode,
+        err?['message'] ?? 'erro ${res.statusCode}',
+        List<String>.from(err?['reasons'] ?? const []),
+      );
+    }
+    return data;
+  }
+
+  // Conta
+  Future<User> signup(String name, String email, String password) => _auth(
+    '/auth/signup',
+    {'name': name, 'email': email, 'password': password},
+  );
+  Future<User> login(String email, String password) =>
+      _auth('/auth/login', {'email': email, 'password': password});
+
+  Future<User> _auth(String path, Map<String, String> body) async {
+    final r = await _send('POST', path, body);
+    await _prefs.setString(_tokenKey, r['token']);
+    return User.fromJson(r['user']);
+  }
+
+  Future<void> logout() async {
+    try {
+      await _send('POST', '/auth/logout');
+    } catch (_) {}
+    await _prefs.remove(_tokenKey);
+  }
+
+  Future<User> me() async => User.fromJson(await _send('GET', '/me'));
+
+  // Clone
+  Future<CloneProfile?> myClone() async {
+    final r = await _send('GET', '/clone');
+    return r == null ? null : CloneProfile.fromJson(r);
+  }
+
+  Future<CloneProfile> createClone(
+    String displayName,
+    String bio,
+    Map<String, String> questionnaire,
+  ) async => CloneProfile.fromJson(
+    await _send('POST', '/clone', {
+      'display_name': displayName,
+      'bio': bio,
+      'questionnaire': questionnaire,
+    }),
+  );
+
+  Future<List<Sample>> samples() async =>
+      (await _send('GET', '/clone/samples') as List)
+          .map((j) => Sample.fromJson(j))
+          .toList();
+  Future<void> addSample(String content, {String source = 'manual'}) =>
+      _send('POST', '/clone/samples', {'content': content, 'source': source});
+  Future<void> deleteSample(String id) => _send('DELETE', '/clone/samples/$id');
+  Future<CloneProfile> train() async =>
+      CloneProfile.fromJson(await _send('POST', '/clone/train'));
+
+  // Conversas
+  Future<List<Conversation>> conversations() async =>
+      (await _send('GET', '/clone/conversations') as List)
+          .map((j) => Conversation.fromJson(j))
+          .toList();
+  Future<Conversation> newConversation() async =>
+      Conversation.fromJson(await _send('POST', '/clone/conversations', {}));
+  Future<List<ChatMessage>> messages(String conversationId) async =>
+      (await _send('GET', '/conversations/$conversationId/messages') as List)
+          .map((j) => ChatMessage.fromJson(j))
+          .toList();
+
+  Stream<ChatStreamEvent> sendMessage(
+    String conversationId,
+    String content,
+  ) async* {
+    final req =
+        http.Request(
+            'POST',
+            Uri.parse('$apiUrl/conversations/$conversationId/messages'),
+          )
+          ..headers.addAll(_headers)
+          ..body = jsonEncode({'content': content});
+    final res = await _http.send(req);
+    if (res.statusCode >= 400) {
+      final body = await res.stream.bytesToString();
+      final err = (jsonDecode(body) as Map?)?['error'] as Map?;
+      yield ChatError(err?['message'] ?? 'erro ${res.statusCode}');
+      return;
+    }
+    final parser = SseParser();
+    await for (final chunk in res.stream.transform(utf8.decoder)) {
+      for (final ev in parser.push(chunk)) {
+        final data = ev.data.isEmpty
+            ? <String, dynamic>{}
+            : jsonDecode(ev.data) as Map<String, dynamic>;
+        switch (ev.event) {
+          case 'delta':
+            yield ChatDelta(data['text'] as String);
+          case 'done':
+            yield ChatDone();
+          case 'error':
+            yield ChatError(
+              data['message'] as String? ?? 'falha ao gerar resposta',
+            );
+        }
+      }
+    }
+  }
+
+  // Consentimento, identidade e mídia
+  Future<Map<String, dynamic>> consents() async =>
+      await _send('GET', '/clone/consents');
+  Future<void> grantConsent(String modality, String termsVersion) => _send(
+    'POST',
+    '/clone/consents',
+    {'modality': modality, 'terms_version': termsVersion, 'accept': true},
+  );
+  Future<void> revokeConsent(String modality) =>
+      _send('DELETE', '/clone/consents/$modality');
+  Future<void> requestVerification(Map<String, dynamic> evidence) =>
+      _send('POST', '/me/identity-verification', {'evidence': evidence});
+  Future<Map<String, dynamic>> generateMedia(
+    String modality,
+    String prompt,
+  ) async => await _send('POST', '/clone/media', {
+    'modality': modality,
+    'prompt': prompt,
+  });
+
+  // Canais
+  Future<List<Channel>> channels() async =>
+      (await _send('GET', '/channels') as List)
+          .map((j) => Channel.fromJson(j))
+          .toList();
+  Future<List<Integration>> integrations() async =>
+      (await _send('GET', '/clone/integrations') as List)
+          .map((j) => Integration.fromJson(j))
+          .toList();
+  Future<void> connectChannel(String channel) =>
+      _send('POST', '/clone/integrations', {'channel': channel});
+  Future<void> setReplyMode(String integrationId, String mode) => _send(
+    'PATCH',
+    '/clone/integrations/$integrationId',
+    {'reply_mode': mode},
+  );
+}
