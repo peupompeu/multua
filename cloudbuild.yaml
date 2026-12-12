@@ -1,0 +1,23 @@
+# Build e push das três imagens. Uso:
+#   gcloud builds submit --config cloudbuild.yaml \
+#     --substitutions=_REGION=southamerica-east1,_API_URL=https://multua-dev-api-xxxx.run.app,_TAG=$(git rev-parse --short HEAD)
+substitutions:
+  _REGION: southamerica-east1
+  _API_URL: ""
+  _TAG: latest
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/multua/api:${_TAG}", "api"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "backoffice/Dockerfile", "--build-arg", "API_URL=${_API_URL}",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/multua/backoffice:${_TAG}", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "app/Dockerfile", "--build-arg", "API_URL=${_API_URL}",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/multua/webapp:${_TAG}", "."]
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/multua/api:${_TAG}
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/multua/backoffice:${_TAG}
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/multua/webapp:${_TAG}
+options:
+  machineType: E2_HIGHCPU_8
+timeout: 3600s
