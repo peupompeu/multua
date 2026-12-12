@@ -1,0 +1,443 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api.dart';
+import '../models.dart';
+import '../shell.dart';
+import '../theme.dart';
+import '../widgets/ui.dart';
+
+const _modalities = [
+  ('voice', 'Voz', 'Diga algo com a sua voz', Icons.graphic_eq),
+  ('image', 'Imagem', 'Uma foto sua em outra cena', Icons.crop_original),
+  ('video', 'Vídeo', 'Você falando um texto', Icons.videocam_outlined),
+];
+
+/// Estúdio: referências (voz e rosto), pedidos de geração e a galeria do que saiu.
+class StudioScreen extends StatefulWidget {
+  const StudioScreen({
+    super.key,
+    required this.api,
+    required this.user,
+    required this.go,
+  });
+  final Api api;
+  final User user;
+  final ValueChanged<Section> go;
+
+  @override
+  State<StudioScreen> createState() => _StudioScreenState();
+}
+
+class _StudioScreenState extends State<StudioScreen> {
+  final _prompt = TextEditingController();
+  String _modality = 'voice';
+  List<MediaReference> _refs = [];
+  List<MediaJob> _jobs = [];
+  final Map<String, Uint8List> _files = {};
+  bool _uploading = false;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _prompt.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final r = await Future.wait([
+      widget.api.references(),
+      widget.api.mediaJobs(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _refs = r[0] as List<MediaReference>;
+      _jobs = r[1] as List<MediaJob>;
+    });
+    for (final j in _jobs.where(
+      (j) => j.status == 'done' && j.modality == 'image',
+    )) {
+      if (!_files.containsKey(j.id)) {
+        widget.api.mediaFile(j.id).then((b) {
+          if (mounted) setState(() => _files[j.id] = b);
+        });
+      }
+    }
+    final pending = _jobs.any((j) => j.pending);
+    _poll?.cancel();
+    if (pending) _poll = Timer(const Duration(seconds: 2), _load);
+  }
+
+  Future<void> _upload(String kind) async {
+    final file = await openFile(
+      acceptedTypeGroups: [
+        kind == 'voice'
+            ? const XTypeGroup(
+                label: 'Áudio',
+                extensions: ['wav', 'mp3', 'm4a', 'flac'],
+                uniformTypeIdentifiers: ['public.audio'],
+              )
+            : const XTypeGroup(
+                label: 'Foto',
+                extensions: ['png', 'jpg', 'jpeg', 'webp'],
+                uniformTypeIdentifiers: ['public.image'],
+              ),
+      ],
+    );
+    if (file == null) return;
+    final ext = file.name.split('.').last.toLowerCase();
+    final mime = switch (ext) {
+      'wav' => 'audio/wav',
+      'mp3' => 'audio/mpeg',
+      'm4a' => 'audio/mp4',
+      'flac' => 'audio/flac',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      _ => 'image/jpeg',
+    };
+    setState(() => _uploading = true);
+    try {
+      await widget.api.addReference(kind, mime, await file.readAsBytes());
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _generate() async {
+    if (_prompt.text.trim().isEmpty) return;
+    try {
+      await widget.api.generateMedia(_modality, _prompt.text.trim());
+      _prompt.clear();
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final verified = widget.user.identityStatus == 'verified';
+    final voices = _refs.where((r) => r.kind == 'voice').length;
+    final faces = _refs.where((r) => r.kind == 'face').length;
+    return PageBody(
+      children: [
+        PageHeader(
+          eyebrow: 'Estúdio',
+          title: 'Sua voz e seu rosto',
+          lead: 'Modelos abertos rodando na nossa infraestrutura. Tudo sai marcado como conteúdo sintético e só você pode pedir.',
+          trailing: verified
+              ? const Pill('identidade verificada', solid: true)
+              : TextButton(
+                  onPressed: () => widget.go(Section.privacy),
+                  child: const Text('Verificar identidade'),
+                ),
+        ),
+        const SizedBox(height: 28),
+        Reveal(
+          index: 1,
+          child: ResponsiveGrid(
+            min: 400,
+            gap: 16,
+            children: [
+              _RefPanel(
+                title: 'Voz',
+                eyebrow: plural(voices, 'amostra'),
+                detail: '30 segundos ou mais falando naturalmente, sem música de fundo.',
+                busy: _uploading,
+                refs: _refs.where((r) => r.kind == 'voice').toList(),
+                onAdd: () => _upload('voice'),
+                onDelete: (id) async {
+                  await widget.api.deleteReference(id);
+                  await _load();
+                },
+              ),
+              _RefPanel(
+                title: 'Rosto',
+                eyebrow: plural(faces, 'foto'),
+                detail: 'Fotos nítidas, de frente, boa luz. Até 4 são usadas.',
+                busy: _uploading,
+                refs: _refs.where((r) => r.kind == 'face').toList(),
+                onAdd: () => _upload('face'),
+                onDelete: (id) async {
+                  await widget.api.deleteReference(id);
+                  await _load();
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Reveal(
+          index: 2,
+          child: Panel(
+            eyebrow: 'Novo pedido',
+            title: 'O que gerar',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    for (final (id, label, hint, icon) in _modalities)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Tap(
+                            onTap: () => setState(() => _modality = id),
+                            child: AnimatedContainer(
+                              duration: Motion.base,
+                              curve: Motion.emphasized,
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: _modality == id
+                                    ? MultuaColors.white
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: _modality == id
+                                      ? MultuaColors.white
+                                      : MultuaColors.hairline,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    icon,
+                                    size: 20,
+                                    color: _modality == id
+                                        ? MultuaColors.black
+                                        : MultuaColors.white,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: _modality == id
+                                          ? MultuaColors.black
+                                          : MultuaColors.white,
+                                    ),
+                                  ),
+                                  Text(
+                                    hint,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: _modality == id
+                                          ? MultuaColors.black.withValues(
+                                              alpha: 0.6,
+                                            )
+                                          : MultuaColors.dim,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _prompt,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: InputDecoration(
+                    hintText: _modality == 'image'
+                        ? 'Ex.: eu num café em Lisboa, luz de fim de tarde'
+                        : 'Ex.: Oi, aqui é o clone. Já te respondo direito!',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: SizedBox(
+                    width: 180,
+                    child: FilledButton(
+                      onPressed: _generate,
+                      child: const Text('Gerar'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Reveal(
+          index: 3,
+          child: Panel(
+            eyebrow: '${_jobs.length}',
+            title: 'Galeria',
+            padding: EdgeInsets.zero,
+            child: _jobs.isEmpty
+                ? const EmptyNote(title: 'Nada gerado ainda')
+                : Column(
+                    children: [
+                      for (var i = 0; i < _jobs.length; i++)
+                        _JobRow(
+                          job: _jobs[i],
+                          image: _files[_jobs[i].id],
+                          first: i == 0,
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RefPanel extends StatelessWidget {
+  const _RefPanel({
+    required this.title,
+    required this.eyebrow,
+    required this.detail,
+    required this.refs,
+    required this.busy,
+    required this.onAdd,
+    required this.onDelete,
+  });
+  final String title, eyebrow, detail;
+  final List<MediaReference> refs;
+  final bool busy;
+  final VoidCallback onAdd;
+  final ValueChanged<String> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Panel(
+      eyebrow: eyebrow,
+      title: title,
+      action: IconButton(
+        tooltip: 'Adicionar',
+        onPressed: busy ? null : onAdd,
+        icon: const Icon(Icons.add, size: 18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(detail, style: const TextStyle(color: MultuaColors.muted)),
+          for (final r in refs)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                children: [
+                  const StatusDot(),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      r.transcript ??
+                          '${r.mime.split('/').last}, ${(r.bytes / 1024).round()} KB',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => onDelete(r.id),
+                    icon: const Icon(
+                      Icons.close,
+                      size: 14,
+                      color: MultuaColors.dim,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _JobRow extends StatelessWidget {
+  const _JobRow({required this.job, required this.image, required this.first});
+  final MediaJob job;
+  final Uint8List? image;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = switch (job.status) {
+      'queued' => 'na fila',
+      'running' => 'gerando',
+      'done' => 'pronto',
+      'failed' => 'falhou',
+      _ => job.status,
+    };
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+      decoration: BoxDecoration(
+        border: first
+            ? null
+            : const Border(top: BorderSide(color: MultuaColors.hairline)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: MultuaColors.hairline),
+            ),
+            child: image != null
+                ? Image.memory(image!, fit: BoxFit.cover)
+                : Icon(
+                    job.modality == 'voice'
+                        ? Icons.graphic_eq
+                        : job.modality == 'video'
+                        ? Icons.videocam_outlined
+                        : Icons.crop_original,
+                    size: 20,
+                    color: MultuaColors.muted,
+                  ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(job.prompt, maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 4),
+                Text(
+                  job.error ?? job.modality,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: job.error != null
+                        ? MultuaColors.error
+                        : MultuaColors.dim,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (job.pending) ...[
+            const StatusDot(live: true),
+            const SizedBox(width: 6),
+          ],
+          Pill(label, solid: job.status == 'done'),
+        ],
+      ),
+    );
+  }
+}

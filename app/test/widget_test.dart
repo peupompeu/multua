@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:multua/local_llm.dart';
 import 'package:multua/sse.dart';
 
 void main() {
@@ -10,5 +11,17 @@ void main() {
     expect(evs[0].event, 'delta');
     expect(evs[0].data, '{"text":"Oi"}');
     expect(evs[1].event, 'done');
+  });
+
+  test('ThinkStripper remove raciocínio mesmo partido em pedaços', () {
+    final t = ThinkStripper();
+    final out = [
+      t.push('<thi'),
+      t.push('nk>pensando'),
+      t.push(' muito</th'),
+      t.push('ink>Oi, '),
+      t.push('tudo bem?'),
+    ].join();
+    expect(out, 'Oi, tudo bem?');
   });
 }

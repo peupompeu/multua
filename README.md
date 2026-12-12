@@ -1,30 +1,34 @@
 # Multua
 
-Plataforma para cada pessoa criar o seu clone digital: um agente que conversa no estilo dela e, com consentimento e identidade verificada, fala com a voz dela e gera imagens e vídeos dela. O clone se conecta aos canais da pessoa (WhatsApp, email, Google Chat, Teams, Slack, Google Meet).
+Plataforma para cada pessoa criar o seu clone digital: um agente que conversa no estilo dela e, com consentimento e identidade verificada, fala com a voz dela e gera imagens e vídeos dela. O clone se conecta aos canais da pessoa (WhatsApp, Gmail, Google Chat, Teams, Slack, Google Meet) e prepara respostas para ela aprovar.
+
+Modelos open source por padrão (Qwen 3.6, Qwen3-TTS, FLUX.2 klein, MuseTalk, Whisper), rodando na nossa infraestrutura ou, no caso do texto, no próprio Mac. Claude é opcional (`LLM_PROVIDER=claude`).
 
 ## Monorepo
 
 | Pasta | O que é | Stack |
 |---|---|---|
-| `api/` | Backend | Rust, Axum, SQLx, Postgres, Claude (API REST) |
-| `app/` | App do usuário final (Android, iOS, web) | Flutter |
+| `api/` | Backend, conectores dos canais | Rust, Axum, SQLx, Postgres |
+| `inference/` | Voz, imagem, vídeo e transcrição com modelos abertos | Python, FastAPI, PyTorch |
+| `app/` | App do usuário final, primeira versão para macOS | Flutter |
 | `backoffice/` | Painel de administração da plataforma | React + Vite (SPA) |
-| `infra/` | Infraestrutura no GCP | Terraform (Cloud Run, Cloud SQL, Secret Manager, Artifact Registry) |
+| `infra/` | Infraestrutura no GCP | Terraform (Cloud Run com e sem GPU, Cloud SQL, Secret Manager, Artifact Registry) |
 | `docs/` | Arquitetura e decisões | |
 
 Veja [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para o desenho completo e [infra/README.md](infra/README.md) para o deploy.
 
 ## Rodando localmente
 
-Pré-requisitos: Rust 1.85+, Node 22+, Flutter 3.50+, Docker (para o Postgres).
+Pré-requisitos: Rust 1.85+, Node 22+, Flutter 3.50+, Python 3.11+, Docker.
 
 ```bash
-# 1. Banco
-docker compose up -d db
+# 1. Banco, LLM (Ollama) e inferência em modo stub
+docker compose up -d
+docker compose exec ollama ollama pull qwen3.6:35b-a3b
 
 # 2. API (porta 8787)
 cd api
-cp .env.example .env        # preencha ANTHROPIC_API_KEY e a senha do admin
+cp .env.example .env        # TOKEN_ENCRYPTION_KEY: openssl rand -base64 32
 cargo run                   # aplica as migrações e cria o admin inicial
 
 # 3. Backoffice (porta 5173)
@@ -32,16 +36,19 @@ cd backoffice
 cp .env.example .env
 npm install && npm run dev
 
-# 4. App Flutter
+# 4. App (Mac)
 cd app
-flutter run -d chrome --dart-define=API_URL=http://localhost:8787
-# emulador Android: --dart-define=API_URL=http://10.0.2.2:8787
+flutter run -d macos --dart-define=API_URL=http://localhost:8787
 ```
+
+No app, em **Ajustes**, dá para trocar o modelo de texto para "Neste Mac": a conversa de teste roda no Ollama, LM Studio ou `mlx_lm.server` local e não passa pelo servidor.
 
 ## Testes
 
 ```bash
 cd api && cargo test && cargo clippy
+cd inference && pip install -e '.[dev]' && pytest
 cd app && flutter analyze && flutter test
 cd backoffice && npm run build
+cd infra && terraform validate
 ```

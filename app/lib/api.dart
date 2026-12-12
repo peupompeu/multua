@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -211,4 +212,75 @@ class Api {
     '/clone/integrations/$integrationId',
     {'reply_mode': mode},
   );
+
+  Future<void> disconnect(String integrationId) =>
+      _send('DELETE', '/clone/integrations/$integrationId');
+  Future<int?> syncNow(String integrationId) async =>
+      ((await _send('POST', '/clone/integrations/$integrationId/sync'))
+              as Map)['new_messages']
+          as int?;
+
+  /// URL de autorização OAuth do canal (abrir no navegador).
+  Future<String> authorizeUrl(String channel) async =>
+      (await _send('GET', '/clone/connect/$channel'))['url'] as String;
+  Future<String> connectWhatsApp(String phoneNumberId, String token) async =>
+      (await _send('POST', '/clone/integrations/whatsapp/credentials', {
+            'phone_number_id': phoneNumberId,
+            'access_token': token,
+          }))['number']
+          as String? ??
+      '';
+
+  // Aprovações
+  Future<List<Draft>> drafts({String? status = 'pending'}) async =>
+      (await _send(
+        'GET',
+        '/clone/drafts${status == null ? '' : '?status=$status'}',
+      ) as List).map((j) => Draft.fromJson(j)).toList();
+  Future<void> approveDraft(String id, {String? content}) =>
+      _send('POST', '/clone/drafts/$id/approve', {'content': ?content});
+  Future<void> discardDraft(String id) =>
+      _send('POST', '/clone/drafts/$id/discard');
+
+  // Estúdio
+  Future<List<MediaJob>> mediaJobs() async =>
+      (await _send('GET', '/clone/media') as List)
+          .map((j) => MediaJob.fromJson(j))
+          .toList();
+  Future<Uint8List> mediaFile(String id) async {
+    final res = await _http.get(
+      Uri.parse('$apiUrl/clone/media/$id/file'),
+      headers: _headers,
+    );
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, 'arquivo indisponível');
+    }
+    return res.bodyBytes;
+  }
+
+  Future<List<MediaReference>> references() async =>
+      (await _send('GET', '/clone/references') as List)
+          .map((j) => MediaReference.fromJson(j))
+          .toList();
+  Future<MediaReference> addReference(
+    String kind,
+    String mime,
+    Uint8List data,
+  ) async => MediaReference.fromJson(
+    await _send('POST', '/clone/references', {
+      'kind': kind,
+      'mime': mime,
+      'data_b64': base64Encode(data),
+    }),
+  );
+  Future<void> deleteReference(String id) =>
+      _send('DELETE', '/clone/references/$id');
+
+  // Modo local
+  Future<String> systemPrompt() async =>
+      (await _send('GET', '/clone/system-prompt'))['system'] as String;
+  Future<Map<String, dynamic>> runtime() async =>
+      Map<String, dynamic>.from(await _send('GET', '/runtime'));
+
+  SharedPreferences get prefs => _prefs;
 }

@@ -32,3 +32,25 @@ gcloud secrets versions access latest --secret=multua-dev-admin-password
 ## Ambientes
 
 Um estado por ambiente (prefixo diferente no bucket) e um `.tfvars` por ambiente. Em `prod`, ligue `db_high_availability = true` e `api_min_instances = 1`; a proteção contra exclusão do banco e da API liga sozinha.
+
+## Modelos open source com GPU
+
+Por padrão nada com GPU é criado. Para subir o vLLM (Qwen 3.6) e o serviço de inferência:
+
+```hcl
+enable_gpu      = true
+gpu_region      = "us-central1"   # southamerica-east1 não tem GPU no Cloud Run
+inference_image = "southamerica-east1-docker.pkg.dev/<projeto>/multua/inference:<tag>"
+```
+
+Os dois serviços escalam a zero; o primeiro pedido depois de ocioso espera o modelo carregar. A cota padrão de GPU por região é pequena (3 L4); peça aumento antes de produção.
+
+## Conectores
+
+Depois do `apply`, cadastre as URLs de `terraform output oauth_redirect_uris` e `webhook_urls` nos apps de Slack, Google, Microsoft e Meta, preencha os `*_client_id` nas variáveis e troque os segredos:
+
+```bash
+echo -n "<valor>" | gcloud secrets versions add multua-<env>-slack-client-secret --data-file=-
+```
+
+A chave do cofre de tokens (`token-encryption-key`) é gerada pelo Terraform. Não troque depois de ter canais conectados: os tokens salvos deixam de abrir.

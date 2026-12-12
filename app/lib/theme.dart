@@ -10,7 +10,55 @@ class MultuaColors {
   static const white = Color(0xFFFFFFFF);
   static const hairline = Color(0x33FFFFFF); // 20% branco
   static const muted = Color(0x99FFFFFF); // 60% branco
+  static const faint = Color(0x14FFFFFF); // 8% branco: trilhos e fundos sutis
+  static const dim = Color(0x59FFFFFF); // 35% branco: texto terciário
   static const error = Color(0xFFFF6B6B);
+}
+
+/// Ritmo das animações: entradas rápidas e suaves, nada elástico.
+class Motion {
+  static const quick = Duration(milliseconds: 180);
+  static const base = Duration(milliseconds: 320);
+  static const slow = Duration(milliseconds: 640);
+  static const enter = Curves.easeOutCubic;
+  static const exit = Curves.easeInCubic;
+  static const emphasized = Cubic(0.2, 0, 0, 1);
+}
+
+/// Escala tipográfica com hierarquia clara: rótulo (eyebrow), título de página,
+/// título de seção, corpo e números grandes.
+class MultuaType {
+  static const eyebrow = TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 1.8,
+    color: MultuaColors.dim,
+  );
+  static const pageTitle = TextStyle(
+    fontSize: 40,
+    height: 1.05,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -1.6,
+    color: MultuaColors.white,
+  );
+  static const sectionTitle = TextStyle(
+    fontSize: 17,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.2,
+    color: MultuaColors.white,
+  );
+  static const lead = TextStyle(
+    fontSize: 15,
+    height: 1.45,
+    color: MultuaColors.muted,
+  );
+  static const number = TextStyle(
+    fontSize: 34,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -1.2,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: MultuaColors.white,
+  );
 }
 
 ThemeData buildMultuaTheme() {

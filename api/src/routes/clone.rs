@@ -179,3 +179,18 @@ pub async fn train(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResu
     auth::audit(&st.db, Some(u.id), "clone.train", Some(c.id.to_string()), json!({ "samples": samples.len() })).await;
     Ok(Json(clone))
 }
+
+/// Prompt de sistema do clone, para o app rodar a conversa num modelo local (no Mac)
+/// sem que as mensagens passem pelo servidor.
+pub async fn system_prompt(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Value>> {
+    let clone = require_clone(&st, u.id).await?;
+    let persona: Persona = clone
+        .persona
+        .clone()
+        .and_then(|p| serde_json::from_value(p).ok())
+        .ok_or_else(|| AppError::BadRequest("treine o clone antes de conversar".into()))?;
+    Ok(Json(json!({
+        "system": persona::build_system_prompt(&clone.display_name, &persona, "local"),
+        "persona_updated_at": clone.persona_updated_at,
+    })))
+}

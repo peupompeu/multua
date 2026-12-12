@@ -2,10 +2,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../theme.dart';
+import '../widgets/ui.dart';
 
-const _modalities = {'voice': 'Voz', 'image': 'Imagem', 'video': 'Vídeo'};
+const _modalities = [
+  ('voice', 'Voz', 'Falar com a sua voz clonada'),
+  ('image', 'Imagem', 'Criar fotos com o seu rosto'),
+  ('video', 'Vídeo', 'Vídeos seus falando um texto'),
+];
 
-/// Verificação de identidade, consentimentos e pedidos de mídia sintética.
+/// Identidade, consentimentos por modalidade e as regras que o clone segue.
 class PrivacyScreen extends StatefulWidget {
   const PrivacyScreen({
     super.key,
@@ -15,7 +21,7 @@ class PrivacyScreen extends StatefulWidget {
   });
   final Api api;
   final User user;
-  final VoidCallback onChanged;
+  final Future<void> Function() onChanged;
 
   @override
   State<PrivacyScreen> createState() => _PrivacyScreenState();
@@ -23,7 +29,6 @@ class PrivacyScreen extends StatefulWidget {
 
 class _PrivacyScreenState extends State<PrivacyScreen> {
   Map<String, dynamic>? _data;
-  String? _message;
 
   @override
   void initState() {
@@ -46,40 +51,45 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
   Future<void> _run(Future<void> Function() action, String ok) async {
     try {
       await action();
-      setState(() => _message = ok);
+      if (mounted) toast(context, ok);
       await _load();
-      widget.onChanged();
+      await widget.onChanged();
     } on ApiException catch (e) {
-      setState(() => _message = e.toString());
+      if (mounted) toast(context, e.toString());
     }
   }
 
-  Future<void> _toggleConsent(String modality, bool on) async {
+  Future<void> _toggle(String modality, String label, bool on) async {
     if (!on) {
       return _run(
         () => widget.api.revokeConsent(modality),
-        'Consentimento revogado.',
+        'Consentimento de ${label.toLowerCase()} revogado.',
       );
     }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(
-          'Autorizar ${_modalities[modality]!.toLowerCase()} sintética',
-        ),
-        content: Text(
-          'Você autoriza o Multua a gerar ${_modalities[modality]!.toLowerCase()} com a sua aparência ou voz, '
-          'apenas quando você pedir. Todo conteúdo gerado leva marca de conteúdo sintético. '
-          'Você pode revogar a qualquer momento. (Termos ${_data?['current_terms_version']})',
+        title: Text('Autorizar ${label.toLowerCase()} sintética'),
+        content: SizedBox(
+          width: 440,
+          child: Text(
+            'Você autoriza o Multua a gerar ${label.toLowerCase()} com a sua aparência ou voz, '
+            'só quando você pedir. Todo arquivo leva marca de conteúdo sintético. '
+            'Dá para revogar a qualquer momento.\n\nTermos ${_data?['current_terms_version']}',
+            style: const TextStyle(color: MultuaColors.muted, height: 1.45),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancelar'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Autorizo'),
+          SizedBox(
+            width: 140,
+            child: FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Autorizo'),
+            ),
           ),
         ],
       ),
@@ -93,103 +103,213 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     }
   }
 
-  Future<void> _generate(String modality) async {
-    final ctrl = TextEditingController();
-    final prompt = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Gerar ${_modalities[modality]}'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          decoration: const InputDecoration(hintText: 'Descreva o que gerar'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Gerar'),
-          ),
-        ],
-      ),
-    );
-    if (prompt == null) return;
-    try {
-      final job = await widget.api.generateMedia(modality, prompt);
-      setState(() => _message = job['error'] ?? 'Pedido enviado.');
-    } on ApiException catch (e) {
-      setState(() => _message = e.toString());
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final status =
         _data?['identity_status'] as String? ?? widget.user.identityStatus;
-    final statusText = switch (status) {
-      'verified' => 'Identidade verificada',
-      'pending' => 'Verificação em análise',
-      'rejected' => 'Verificação recusada. Envie de novo.',
-      _ => 'Identidade não verificada',
+    final (title, detail) = switch (status) {
+      'verified' => ('Verificada', 'Você pode liberar voz, imagem e vídeo.'),
+      'pending' => ('Em análise', 'Nossa equipe revisa em até 1 dia útil.'),
+      'rejected' => ('Recusada', 'Envie de novo com fotos mais nítidas.'),
+      _ => ('Não verificada', 'Necessária antes de qualquer mídia sintética.'),
     };
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    final canRequest = status == 'none' || status == 'rejected';
+    return PageBody(
+      maxWidth: 900,
       children: [
-        Card(
-          child: ListTile(
-            leading: Icon(
-              status == 'verified' ? Icons.verified : Icons.badge_outlined,
-            ),
-            title: Text(statusText),
-            subtitle: const Text(
-              'Necessária para gerar voz, imagem ou vídeo seus.',
-            ),
-            trailing: (status == 'none' || status == 'rejected')
-                ? FilledButton(
-                    // Assunção da v0.1: o upload do documento e da selfie entra junto com o provedor de KYC.
-                    onPressed: () => _run(
-                      () => widget.api.requestVerification({
-                        'method': 'manual_review',
-                      }),
-                      'Enviado para análise.',
+        const PageHeader(
+          eyebrow: 'Privacidade',
+          title: 'Você no controle',
+          lead: 'O clone só usa sua voz e seu rosto com identidade verificada e autorização por tipo de mídia. Tudo fica registrado.',
+        ),
+        const SizedBox(height: 28),
+        Reveal(
+          index: 1,
+          child: Panel(
+            highlight: status == 'verified',
+            padding: const EdgeInsets.all(22),
+            child: Row(
+              children: [
+                Icon(
+                  status == 'verified' ? Icons.verified : Icons.badge_outlined,
+                  size: 28,
+                  color: status == 'verified'
+                      ? MultuaColors.black
+                      : MultuaColors.white,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'IDENTIDADE',
+                        style: MultuaType.eyebrow.copyWith(
+                          color: status == 'verified'
+                              ? MultuaColors.black.withValues(alpha: 0.5)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        title,
+                        style: MultuaType.sectionTitle.copyWith(
+                          fontSize: 20,
+                          color: status == 'verified'
+                              ? MultuaColors.black
+                              : MultuaColors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        detail,
+                        style: TextStyle(
+                          color: status == 'verified'
+                              ? MultuaColors.black.withValues(alpha: 0.6)
+                              : MultuaColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (canRequest)
+                  SizedBox(
+                    width: 150,
+                    child: FilledButton(
+                      // v0.1: revisão manual no backoffice; upload de documento e selfie entra com o KYC.
+                      onPressed: () => _run(
+                        () => widget.api.requestVerification({
+                          'method': 'manual_review',
+                        }),
+                        'Enviado para análise.',
+                      ),
+                      child: const Text('Verificar'),
                     ),
-                    child: const Text('Verificar'),
-                  )
-                : null,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text('Consentimentos', style: Theme.of(context).textTheme.titleMedium),
-        for (final m in _modalities.entries)
-          SwitchListTile(
-            title: Text(m.value),
-            subtitle: Text(
-              _active.contains(m.key) ? 'Autorizado' : 'Não autorizado',
+                  ),
+              ],
             ),
-            value: _active.contains(m.key),
-            onChanged: _data == null ? null : (v) => _toggleConsent(m.key, v),
           ),
-        const SizedBox(height: 12),
-        Text('Gerar mídia', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final m in _modalities.entries)
-              OutlinedButton(
-                onPressed: () => _generate(m.key),
-                child: Text(m.value),
-              ),
-          ],
         ),
-        if (_message != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text(_message!),
+        const SizedBox(height: 16),
+        Reveal(
+          index: 2,
+          child: Panel(
+            eyebrow: '${_active.length} de 3',
+            title: 'Consentimentos',
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (var i = 0; i < _modalities.length; i++)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
+                    decoration: BoxDecoration(
+                      border: i == 0
+                          ? null
+                          : const Border(
+                              top: BorderSide(color: MultuaColors.hairline),
+                            ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _modalities[i].$2,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                _modalities[i].$3,
+                                style: const TextStyle(
+                                  color: MultuaColors.dim,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: _active.contains(_modalities[i].$1),
+                          onChanged: _data == null
+                              ? null
+                              : (v) => _toggle(
+                                  _modalities[i].$1,
+                                  _modalities[i].$2,
+                                  v,
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
+        ),
+        const SizedBox(height: 16),
+        Reveal(
+          index: 3,
+          child: Panel(
+            eyebrow: 'Sempre',
+            title: 'Regras que o clone segue',
+            child: Column(
+              children: [
+                for (final (t, d) in const [
+                  (
+                    'Admite que é IA',
+                    'Se alguém perguntar com sinceridade, ele diz que é o seu clone digital.',
+                  ),
+                  (
+                    'Rascunho por padrão',
+                    'Nos canais, nada é enviado sem você aprovar, a não ser que você ligue o automático.',
+                  ),
+                  (
+                    'Marca d\'água',
+                    'Voz, imagem e vídeo saem com metadado de conteúdo sintético.',
+                  ),
+                  (
+                    'Só você pede',
+                    'Ninguém mais gera mídia com o seu rosto ou a sua voz.',
+                  ),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 3),
+                          child: StatusDot(),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                t,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                d,
+                                style: const TextStyle(
+                                  color: MultuaColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

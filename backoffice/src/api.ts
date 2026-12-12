@@ -95,3 +95,22 @@ export type AuditRow = {
 }
 
 export const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleString('pt-BR') : '-')
+
+export type IntegrationRow = {
+  id: string
+  owner_email: string
+  channel: string
+  status: string
+  reply_mode: string
+  last_sync_at: string | null
+  last_error: string | null
+  pending_drafts: number
+  sent_drafts: number
+  created_at: string
+}
+
+export type Runtime = {
+  llm: { provider: string; model: string }
+  inference: boolean
+  connectors: boolean
+}

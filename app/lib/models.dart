@@ -102,15 +102,116 @@ class Integration {
     required this.channel,
     required this.status,
     required this.replyMode,
+    this.account,
+    this.lastSyncAt,
+    this.lastError,
+    this.pendingDrafts = 0,
   });
   final String id;
   final String channel;
   final String status;
   final String replyMode;
+  final String? account;
+  final DateTime? lastSyncAt;
+  final String? lastError;
+  final int pendingDrafts;
+
+  bool get connected => status == 'connected';
+
   factory Integration.fromJson(Map<String, dynamic> j) => Integration(
     id: j['id'],
     channel: j['channel'],
     status: j['status'],
     replyMode: j['reply_mode'],
+    account: j['external_account_id'],
+    lastSyncAt: _date(j['last_sync_at']),
+    lastError: j['last_error'],
+    pendingDrafts: (j['pending_drafts'] as num?)?.toInt() ?? 0,
   );
 }
+
+/// Resposta que o clone preparou num canal e espera aprovação.
+class Draft {
+  Draft({
+    required this.id,
+    required this.channel,
+    required this.contact,
+    required this.incoming,
+    required this.content,
+    required this.status,
+    required this.createdAt,
+    this.error,
+  });
+  final String id;
+  final String channel;
+  final String? contact;
+  final String? incoming;
+  final String content;
+  final String status;
+  final String? error;
+  final DateTime createdAt;
+  factory Draft.fromJson(Map<String, dynamic> j) => Draft(
+    id: j['id'],
+    channel: j['channel'],
+    contact: j['contact_name'],
+    incoming: j['incoming'],
+    content: j['content'],
+    status: j['status'],
+    error: j['error'],
+    createdAt: _date(j['created_at'])!,
+  );
+}
+
+class MediaJob {
+  MediaJob({
+    required this.id,
+    required this.modality,
+    required this.prompt,
+    required this.status,
+    required this.createdAt,
+    this.mime,
+    this.error,
+  });
+  final String id;
+  final String modality;
+  final String prompt;
+  final String status;
+  final String? mime;
+  final String? error;
+  final DateTime createdAt;
+  bool get pending => status == 'queued' || status == 'running';
+  factory MediaJob.fromJson(Map<String, dynamic> j) => MediaJob(
+    id: j['id'],
+    modality: j['modality'],
+    prompt: j['prompt'],
+    status: j['status'],
+    mime: j['result_mime'],
+    error: j['error'],
+    createdAt: _date(j['created_at'])!,
+  );
+}
+
+/// Amostra de voz ou foto do rosto usada como referência na geração.
+class MediaReference {
+  MediaReference({
+    required this.id,
+    required this.kind,
+    required this.mime,
+    required this.bytes,
+    this.transcript,
+  });
+  final String id;
+  final String kind;
+  final String mime;
+  final int bytes;
+  final String? transcript;
+  factory MediaReference.fromJson(Map<String, dynamic> j) => MediaReference(
+    id: j['id'],
+    kind: j['kind'],
+    mime: j['mime'],
+    bytes: (j['bytes'] as num).toInt(),
+    transcript: j['transcript'],
+  );
+}
+
+DateTime? _date(dynamic v) => v == null ? null : DateTime.parse(v).toLocal();

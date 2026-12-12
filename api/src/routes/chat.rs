@@ -39,7 +39,7 @@ pub struct Message {
 pub async fn list_conversations(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Vec<Conversation>>> {
     let c = require_clone(&st, u.id).await?;
     Ok(Json(
-        sqlx::query_as("SELECT id, channel, title, contact_name, created_at FROM conversations WHERE clone_id = $1 ORDER BY created_at DESC")
+        sqlx::query_as("SELECT id, channel, title, contact_name, created_at FROM conversations WHERE clone_id = $1 AND integration_id IS NULL ORDER BY created_at DESC")
             .bind(c.id)
             .fetch_all(&st.db)
             .await?,

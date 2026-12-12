@@ -26,6 +26,7 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/samples", get(clone::list_samples).post(clone::add_sample))
         .route("/clone/samples/{id}", delete(clone::delete_sample))
         .route("/clone/train", post(clone::train))
+        .route("/clone/system-prompt", get(clone::system_prompt))
         // Conversas
         .route("/clone/conversations", get(chat::list_conversations).post(chat::create_conversation))
         .route("/conversations/{id}/messages", get(chat::list_messages).post(chat::send_message))
