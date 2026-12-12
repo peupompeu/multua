@@ -72,3 +72,84 @@ variable "extra_cors_origins" {
   type        = list(string)
   default     = []
 }
+
+# Modelos -----------------------------------------------------------------
+
+variable "llm_provider" {
+  description = "open_source (Qwen via vLLM, padrão) ou claude"
+  type        = string
+  default     = "open_source"
+  validation {
+    condition     = contains(["open_source", "claude"], var.llm_provider)
+    error_message = "Use open_source ou claude."
+  }
+}
+
+variable "enable_gpu" {
+  description = "Cria os serviços com GPU (vLLM com Qwen e inferência de voz, imagem e vídeo). Tem custo por hora enquanto houver instância ativa."
+  type        = bool
+  default     = false
+}
+
+variable "gpu_region" {
+  description = "Região dos serviços com GPU. southamerica-east1 não tem GPU no Cloud Run; us-central1 tem L4 e RTX PRO 6000."
+  type        = string
+  default     = "us-central1"
+}
+
+variable "llm_hf_model" {
+  description = "Modelo servido pelo vLLM"
+  type        = string
+  default     = "Qwen/Qwen3.6-35B-A3B-FP8"
+}
+
+variable "llm_gpu" {
+  description = "GPU do vLLM. O Qwen 3.6 35B-A3B em FP8 precisa de ~40 GB: RTX PRO 6000 (96 GB)."
+  type        = string
+  default     = "nvidia-rtx-pro-6000"
+}
+
+variable "llm_image" {
+  type    = string
+  default = "vllm/vllm-openai:latest"
+}
+
+variable "llm_base_url" {
+  description = "Servidor compatível com OpenAI usado quando enable_gpu = false (ex.: um vLLM seu). Vazio = sem modelo de texto."
+  type        = string
+  default     = ""
+}
+
+variable "inference_image" {
+  description = "Imagem do serviço de inferência (inference/Dockerfile)"
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "gpu_max_instances" {
+  description = "Máximo de instâncias por serviço com GPU (limitado pela cota de GPU do projeto)"
+  type        = number
+  default     = 1
+}
+
+# Conectores --------------------------------------------------------------
+
+variable "slack_client_id" {
+  type    = string
+  default = ""
+}
+
+variable "google_client_id" {
+  type    = string
+  default = ""
+}
+
+variable "microsoft_client_id" {
+  type    = string
+  default = ""
+}
+
+variable "microsoft_tenant" {
+  type    = string
+  default = "common"
+}

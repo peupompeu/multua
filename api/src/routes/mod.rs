@@ -33,6 +33,9 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/consents", get(consent::list).post(consent::grant))
         .route("/clone/consents/{modality}", delete(consent::revoke))
         .route("/clone/media", get(media::list).post(media::generate))
+        .route("/clone/media/{id}/file", get(media::file))
+        .route("/clone/references", get(media::list_references).post(media::add_reference))
+        .route("/clone/references/{id}", delete(media::delete_reference))
         // Canais
         .route("/channels", get(integrations::catalog))
         .route("/clone/integrations", get(integrations::list).post(integrations::connect))

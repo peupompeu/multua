@@ -1,0 +1,59 @@
+import base64
+import io
+import shutil
+
+import numpy as np
+import pytest
+import soundfile as sf
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from multua_inference import marking
+from multua_inference.app import app
+
+client = TestClient(app)
+
+
+def wav_b64() -> str:
+    buf = io.BytesIO()
+    sf.write(buf, (0.1 * np.sin(np.linspace(0, 600, 24000))).astype(np.float32), 24000, format="WAV")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def png_b64() -> str:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "white").save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def test_health():
+    r = client.get("/health").json()
+    assert r["backend"] == "stub" and r["modalities"]["voice"]
+
+
+def test_voice_is_marked():
+    r = client.post("/v1/voice", json={"text": "bom dia", "ref_audio_b64": wav_b64(), "clone_id": "c1"})
+    assert r.status_code == 200
+    data = base64.b64decode(r.json()["data_b64"])
+    assert data[:4] == b"RIFF" and b"multua" in data
+    audio, sr = sf.read(io.BytesIO(data))
+    assert sr == 24000 and len(audio) > 0
+
+
+def test_image_is_marked():
+    r = client.post("/v1/image", json={"prompt": "eu na praia", "ref_images_b64": [png_b64()], "width": 256, "height": 256, "clone_id": "c1"})
+    assert r.status_code == 200
+    label = marking.read_png_label(base64.b64decode(r.json()["data_b64"]))
+    assert label and '"clone_id": "c1"' in label
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="sem ffmpeg")
+def test_video():
+    r = client.post("/v1/video", json={"text": "oi", "ref_audio_b64": wav_b64(), "face_b64": png_b64()})
+    assert r.status_code == 200
+    assert base64.b64decode(r.json()["data_b64"])[4:8] == b"ftyp"
+
+
+def test_transcribe():
+    r = client.post("/v1/transcribe", json={"audio_b64": wav_b64()})
+    assert "1.0s" in r.json()["text"]

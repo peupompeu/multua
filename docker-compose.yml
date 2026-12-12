@@ -1,4 +1,4 @@
-# Ambiente local: Postgres para a API
+# Ambiente local: Postgres para a API, LLM (Ollama) e inferência em modo stub
 services:
   db:
     image: postgres:16
@@ -8,5 +8,19 @@ services:
       POSTGRES_DB: multua
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
+  ollama:
+    image: ollama/ollama
+    ports: ["11434:11434"]
+    volumes: [ollama:/root/.ollama]
+    # Baixe o modelo uma vez: docker compose exec ollama ollama pull qwen3.6:35b-a3b
+  inference:
+    build:
+      context: ./inference
+      args: { WITH_MODELS: "0" }
+    environment:
+      MULTUA_BACKEND: stub
+      INFERENCE_TOKEN: dev-inference-token
+    ports: ["9100:8080"]
 volumes:
   pgdata:
+  ollama:

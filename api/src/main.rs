@@ -31,6 +31,7 @@ pub struct AppState {
     pub llm: Llm,
     pub vault: Vault,
     pub http: reqwest::Client,
+    pub inference: Option<media::Inference>,
     pub config: Arc<Config>,
 }
 
@@ -55,6 +56,7 @@ async fn main() -> anyhow::Result<()> {
         llm: Llm::from_config(&config),
         vault: Vault::new(config.token_encryption_key.as_deref())?,
         http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?,
+        inference: media::Inference::from_config(&config),
         config: config.clone(),
     };
 
@@ -75,7 +77,10 @@ async fn main() -> anyhow::Result<()> {
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
 
-    let app = routes::router(state).layer(cors).layer(TraceLayer::new_for_http());
+    // Referências de voz e rosto chegam em base64 no corpo JSON.
+    let app = routes::router(state)
+        .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024))
+        .layer(cors).layer(TraceLayer::new_for_http());
 
     let addr = format!("0.0.0.0:{}", config.port);
     tracing::info!("Multua API ouvindo em {addr}");

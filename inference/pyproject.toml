@@ -1,0 +1,32 @@
+[project]
+name = "multua-inference"
+version = "0.1.0"
+description = "Inferência open source do Multua: voz (Qwen3-TTS), imagem (FLUX.2 klein 4B), vídeo (MuseTalk) e transcrição (Whisper)"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "numpy>=1.26",
+  "pillow>=11",
+  "soundfile>=0.12",
+]
+
+[project.optional-dependencies]
+# Modelos reais. Instale só onde houver GPU (ou Apple Silicon para voz e transcrição).
+models = [
+  "torch>=2.5",
+  "qwen-tts",
+  "diffusers @ git+https://github.com/huggingface/diffusers.git",
+  "transformers>=4.57",
+  "accelerate>=1.0",
+  "faster-whisper>=1.1",
+]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["multua_inference"]

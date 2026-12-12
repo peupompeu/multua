@@ -23,3 +23,27 @@ output "admin_password_secret" {
 output "anthropic_api_key_secret" {
   value = google_secret_manager_secret.anthropic_api_key.secret_id
 }
+
+output "llm_url" {
+  value = var.enable_gpu ? google_cloud_run_v2_service.llm[0].uri : null
+}
+
+output "inference_url" {
+  value = var.enable_gpu ? google_cloud_run_v2_service.inference[0].uri : null
+}
+
+output "oauth_redirect_uris" {
+  description = "Cadastre estas URLs de retorno nos apps OAuth de Slack, Google e Microsoft"
+  value = {
+    slack     = "${local.api_public_url}/oauth/slack/callback"
+    google    = "${local.api_public_url}/oauth/google/callback"
+    microsoft = "${local.api_public_url}/oauth/microsoft/callback"
+  }
+}
+
+output "webhook_urls" {
+  value = {
+    slack    = "${local.api_public_url}/webhooks/slack"
+    whatsapp = "${local.api_public_url}/webhooks/whatsapp"
+  }
+}

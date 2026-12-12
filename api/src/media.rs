@@ -57,22 +57,107 @@ pub fn check_policy(input: &PolicyInput) -> Result<(), Vec<String>> {
     if reasons.is_empty() { Ok(()) } else { Err(reasons) }
 }
 
-/// Provedor de geração. A implementação real (ex.: ElevenLabs para voz, um modelo de
-/// imagem/vídeo com referência facial) entra aqui; toda saída deve levar marca d'água
-/// ou metadado de conteúdo sintético (C2PA).
-pub trait MediaProvider: Send + Sync {
-    fn name(&self) -> &'static str;
-    fn supports(&self, modality: Modality) -> bool;
+/// Cliente do serviço de inferência open source (inference/): Qwen3-TTS para voz,
+/// FLUX.2 klein 4B para imagem, MuseTalk para vídeo. Toda saída já volta marcada
+/// como sintética (metadado com o id do clone).
+#[derive(Clone)]
+pub struct Inference {
+    http: reqwest::Client,
+    base_url: String,
+    token: Option<String>,
 }
 
-/// Lista de provedores configurados. Vazia na v0.1: os pedidos ficam registrados como
-/// "failed: provedor não configurado" até escolhermos os fornecedores.
-pub fn providers() -> Vec<Box<dyn MediaProvider>> {
-    Vec::new()
+pub struct Reference {
+    pub kind: String,
+    pub data: Vec<u8>,
+    pub transcript: Option<String>,
 }
 
-pub fn provider_for(modality: Modality) -> Option<&'static str> {
-    providers().into_iter().find(|p| p.supports(modality)).map(|p| p.name())
+#[derive(Deserialize)]
+pub struct Generated {
+    pub mime: String,
+    pub data_b64: String,
+}
+
+impl Inference {
+    pub fn from_config(config: &crate::config::Config) -> Option<Self> {
+        let base_url = config.inference_url.clone()?;
+        let http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(900))
+            .build()
+            .ok()?;
+        Some(Self { http, base_url, token: config.inference_token.clone() })
+    }
+
+    pub fn name(&self) -> &'static str {
+        "multua-inference"
+    }
+
+    /// O que falta de referência para gerar esta modalidade.
+    pub fn missing_references(modality: Modality, refs: &[Reference]) -> Option<&'static str> {
+        let has = |k: &str| refs.iter().any(|r| r.kind == k);
+        match modality {
+            Modality::Voice if !has("voice") => Some("envie uma amostra da sua voz"),
+            Modality::Image if !has("face") => Some("envie uma foto do seu rosto"),
+            Modality::Video if !has("voice") => Some("envie uma amostra da sua voz"),
+            Modality::Video if !has("face") => Some("envie uma foto do seu rosto"),
+            _ => None,
+        }
+    }
+
+    pub async fn generate(&self, modality: Modality, prompt: &str, clone_id: &str, refs: &[Reference]) -> anyhow::Result<(String, Vec<u8>)> {
+        use base64::Engine;
+        let b64 = |d: &[u8]| base64::engine::general_purpose::STANDARD.encode(d);
+        let voice = refs.iter().find(|r| r.kind == "voice");
+        let faces: Vec<&Reference> = refs.iter().filter(|r| r.kind == "face").take(4).collect();
+        let (path, body) = match modality {
+            Modality::Voice => {
+                let v = voice.ok_or_else(|| anyhow::anyhow!("sem amostra de voz"))?;
+                ("/v1/voice", serde_json::json!({
+                    "text": prompt, "ref_audio_b64": b64(&v.data), "ref_text": v.transcript, "clone_id": clone_id,
+                }))
+            }
+            Modality::Image => ("/v1/image", serde_json::json!({
+                "prompt": prompt,
+                "ref_images_b64": faces.iter().map(|f| b64(&f.data)).collect::<Vec<_>>(),
+                "clone_id": clone_id,
+            })),
+            Modality::Video => {
+                let v = voice.ok_or_else(|| anyhow::anyhow!("sem amostra de voz"))?;
+                let f = faces.first().ok_or_else(|| anyhow::anyhow!("sem foto do rosto"))?;
+                ("/v1/video", serde_json::json!({
+                    "text": prompt, "ref_audio_b64": b64(&v.data), "ref_text": v.transcript,
+                    "face_b64": b64(&f.data), "clone_id": clone_id,
+                }))
+            }
+        };
+        let mut req = self.http.post(format!("{}{path}", self.base_url)).json(&body);
+        if let Some(t) = &self.token {
+            req = req.bearer_auth(t);
+        }
+        let res = req.send().await?;
+        if !res.status().is_success() {
+            let status = res.status();
+            let text = res.text().await.unwrap_or_default();
+            anyhow::bail!("inferência respondeu {status}: {}", text.chars().take(300).collect::<String>());
+        }
+        let out: Generated = res.json().await?;
+        let data = base64::engine::general_purpose::STANDARD.decode(out.data_b64)?;
+        Ok((out.mime, data))
+    }
+
+    pub async fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String> {
+        use base64::Engine;
+        let mut req = self.http.post(format!("{}/v1/transcribe", self.base_url)).json(&serde_json::json!({
+            "audio_b64": base64::engine::general_purpose::STANDARD.encode(audio),
+            "language": "pt",
+        }));
+        if let Some(t) = &self.token {
+            req = req.bearer_auth(t);
+        }
+        let v: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
+        Ok(v["text"].as_str().unwrap_or_default().to_string())
+    }
 }
 
 #[cfg(test)]

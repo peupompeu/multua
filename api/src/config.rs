@@ -15,6 +15,7 @@ pub struct Config {
     pub llm_api_key: Option<String>,
     /// Serviço de inferência com GPU (voz, imagem, vídeo).
     pub inference_url: Option<String>,
+    pub inference_token: Option<String>,
     pub bootstrap_admin: Option<(String, String)>,
     /// Versão dos termos de consentimento de voz, imagem e vídeo vigente.
     pub consent_terms_version: String,
@@ -58,7 +59,8 @@ impl Config {
             llm_base_url: get("LLM_BASE_URL").unwrap_or_else(|| "http://localhost:11434".into()),
             llm_model: get("LLM_MODEL").unwrap_or_else(|| "qwen3.6:35b-a3b".into()),
             llm_api_key: get("LLM_API_KEY"),
-            inference_url: get("INFERENCE_URL"),
+            inference_url: get("INFERENCE_URL").map(|u| u.trim_end_matches('/').to_string()),
+            inference_token: get("INFERENCE_TOKEN"),
             bootstrap_admin: match (get("ADMIN_EMAIL"), get("ADMIN_PASSWORD")) {
                 (Some(e), Some(p)) => Some((e, p)),
                 _ => None,
