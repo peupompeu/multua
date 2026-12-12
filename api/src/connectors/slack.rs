@@ -46,6 +46,8 @@ pub fn account_id(team: &str, user: &str) -> String {
 pub enum SlackEvent {
     Challenge(String),
     Message { account: String, inbound: Inbound },
+    /// Mensagem da própria pessoa numa DM: não é respondida, mas ensina o estilo.
+    Own { account: String, ts: String, text: String },
     Ignore,
 }
 
@@ -62,8 +64,15 @@ pub fn parse_event(payload: &Value) -> SlackEvent {
             let sender = ev["user"].as_str().unwrap_or_default();
             // O dono do token aparece em `authorizations`; mensagens dele mesmo não são respondidas.
             let owner = payload["authorizations"][0]["user_id"].as_str().unwrap_or_default();
-            if sender.is_empty() || sender == owner {
+            if sender.is_empty() {
                 return SlackEvent::Ignore;
+            }
+            if sender == owner {
+                return SlackEvent::Own {
+                    account: account_id(team, owner),
+                    ts: ev["ts"].as_str().unwrap_or_default().to_string(),
+                    text: ev["text"].as_str().unwrap_or_default().to_string(),
+                };
             }
             SlackEvent::Message {
                 account: account_id(team, owner),
@@ -121,7 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_dm_and_ignores_own_and_bots() {
+    fn parses_dm_own_and_ignores_bots() {
         let payload = json!({
             "type": "event_callback", "team_id": "T1",
             "authorizations": [{ "user_id": "U_DONO" }],
@@ -137,7 +146,7 @@ mod tests {
         }
         let mut own = payload.clone();
         own["event"]["user"] = json!("U_DONO");
-        assert_eq!(parse_event(&own), SlackEvent::Ignore);
+        assert_eq!(parse_event(&own), SlackEvent::Own { account: "T1:U_DONO".into(), ts: "1.2".into(), text: "bora?".into() });
         let mut bot = payload.clone();
         bot["event"]["bot_id"] = json!("B1");
         assert_eq!(parse_event(&bot), SlackEvent::Ignore);

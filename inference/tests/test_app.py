@@ -57,3 +57,20 @@ def test_video():
 def test_transcribe():
     r = client.post("/v1/transcribe", json={"audio_b64": wav_b64()})
     assert "1.0s" in r.json()["text"]
+
+
+def solid_png(rgb) -> str:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), rgb).save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def test_face_match_keeps_only_the_person():
+    me = client.post("/v1/face/analyze", json={"image_b64": solid_png((200, 150, 128))}).json()["faces"]
+    assert len(me) == 1
+    r = client.post("/v1/face/match", json={
+        "enrolled": [me[0]["embedding"]],
+        "images_b64": [solid_png((200, 150, 30)), solid_png((20, 200, 128)), solid_png((0, 0, 0))],
+    }).json()["results"]
+    assert [x["match"] for x in r] == [True, False, False]
+    assert r[2]["faces"] == 0

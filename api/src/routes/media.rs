@@ -154,6 +154,7 @@ pub struct ReferenceMeta {
     pub mime: String,
     pub bytes: i32,
     pub transcript: Option<String>,
+    pub source: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -171,7 +172,7 @@ pub async fn list_references(State(st): State<AppState>, AuthUser(u): AuthUser) 
     let c = require_clone(&st, u.id).await?;
     Ok(Json(
         sqlx::query_as(
-            "SELECT id, kind, mime, octet_length(data) AS bytes, transcript, created_at
+            "SELECT id, kind, mime, octet_length(data) AS bytes, transcript, source, created_at
              FROM media_references WHERE clone_id = $1 ORDER BY created_at DESC",
         )
         .bind(c.id)
@@ -212,7 +213,7 @@ pub async fn add_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Js
         }
     let meta: ReferenceMeta = sqlx::query_as(
         "INSERT INTO media_references (id, clone_id, kind, mime, data, transcript) VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, kind, mime, octet_length(data) AS bytes, transcript, created_at",
+         RETURNING id, kind, mime, octet_length(data) AS bytes, transcript, source, created_at",
     )
     .bind(Uuid::new_v4())
     .bind(c.id)

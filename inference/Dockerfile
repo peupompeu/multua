@@ -5,7 +5,7 @@ FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
 ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 PYTHONUNBUFFERED=1 \
     HF_HOME=/models PORT=8080 MULTUA_BACKEND=models
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-venv python3-pip ffmpeg git libsndfile1 sox \
+      python3 python3-venv python3-pip python3-dev build-essential cmake ffmpeg git libsndfile1 sox \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /venv
 ENV PATH=/venv/bin:$PATH

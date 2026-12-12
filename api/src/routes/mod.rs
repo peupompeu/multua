@@ -3,6 +3,7 @@ use axum::routing::{delete, get, patch, post};
 
 use crate::AppState;
 
+mod absorb;
 mod accounts;
 mod admin;
 pub mod chat;
@@ -27,6 +28,14 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/samples/{id}", delete(clone::delete_sample))
         .route("/clone/train", post(clone::train))
         .route("/clone/system-prompt", get(clone::system_prompt))
+        // Aprendizado passivo
+        .route("/clone/sources", get(absorb::list))
+        .route("/clone/sources/{id}", axum::routing::put(absorb::toggle).delete(absorb::forget))
+        .route("/clone/sources/{id}/import", post(absorb::import))
+        .route("/clone/reading-script", get(absorb::reading_script))
+        .route("/clone/voice", post(absorb::voice))
+        .route("/clone/face/scan", post(absorb::face_scan))
+        .route("/clone/face/photos", post(absorb::face_photos))
         // Conversas
         .route("/clone/conversations", get(chat::list_conversations).post(chat::create_conversation))
         .route("/conversations/{id}/messages", get(chat::list_messages).post(chat::send_message))

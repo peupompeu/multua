@@ -117,7 +117,7 @@ pub async fn add_sample(State(st): State<AppState>, AuthUser(u): AuthUser, Json(
 pub async fn list_samples(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Vec<Sample>>> {
     let c = require_clone(&st, u.id).await?;
     Ok(Json(
-        sqlx::query_as("SELECT id, source, content, created_at FROM samples WHERE clone_id = $1 ORDER BY created_at DESC")
+        sqlx::query_as("SELECT id, source, content, created_at FROM samples WHERE clone_id = $1 ORDER BY created_at DESC LIMIT 200")
             .bind(c.id)
             .fetch_all(&st.db)
             .await?,
@@ -140,17 +140,47 @@ pub async fn delete_sample(State(st): State<AppState>, AuthUser(u): AuthUser, Pa
 /// Extrai a persona a partir do questionário e das amostras, usando o Claude.
 pub async fn train(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Clone>> {
     let c = require_clone(&st, u.id).await?;
-    let samples: Vec<Sample> =
-        sqlx::query_as("SELECT id, source, content, created_at FROM samples WHERE clone_id = $1 ORDER BY created_at")
-            .bind(c.id)
-            .fetch_all(&st.db)
-            .await?;
+    let clone = train_clone(&st, c.id).await?;
+    auth::audit(&st.db, Some(u.id), "clone.train", Some(c.id.to_string()), json!({})).await;
+    Ok(Json(clone))
+}
+
+/// Amostras por fonte usadas no treino: as mais recentes de cada fonte, para uma
+/// fonte volumosa (ex.: WhatsApp) não abafar as outras.
+const PER_SOURCE: i64 = 400;
+
+/// Gera a persona a partir do questionário e das amostras. Usado pelo botão e pelo
+/// retreino automático.
+pub async fn train_clone(st: &AppState, clone_id: Uuid) -> AppResult<Clone> {
+    let c: Clone = sqlx::query_as(&format!("SELECT {CLONE_COLS} FROM clones WHERE id = $1"))
+        .bind(clone_id)
+        .fetch_one(&st.db)
+        .await?;
+    let samples: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT source, kind, content FROM (
+             SELECT source, kind, content, created_at,
+                    row_number() OVER (PARTITION BY source ORDER BY created_at DESC) AS n
+             FROM samples WHERE clone_id = $1
+         ) s WHERE n <= $2 ORDER BY source, created_at DESC",
+    )
+    .bind(c.id)
+    .bind(PER_SOURCE)
+    .fetch_all(&st.db)
+    .await?;
     if samples.is_empty() && c.questionnaire.as_object().is_none_or(|o| o.is_empty()) {
-        return Err(AppError::BadRequest("adicione amostras ou responda o questionário antes de treinar".into()));
+        return Err(AppError::BadRequest("ainda não há nada absorvido nem questionário para treinar".into()));
     }
     sqlx::query("UPDATE clones SET status = 'training' WHERE id = $1").bind(c.id).execute(&st.db).await?;
 
-    let refs: Vec<SampleRef> = samples.iter().map(|s| SampleRef { source: &s.source, content: &s.content }).collect();
+    let labels: Vec<String> = samples
+        .iter()
+        .map(|(source, kind, _)| if kind == "speech" { format!("{source} (fala transcrita)") } else { source.clone() })
+        .collect();
+    let refs: Vec<SampleRef> = samples
+        .iter()
+        .zip(&labels)
+        .map(|((_, _, content), label)| SampleRef { source: label, content })
+        .collect();
     let prompt = persona::build_training_prompt(&c.display_name, &c.bio, &c.questionnaire, &refs);
     let result = st
         .llm
@@ -169,15 +199,13 @@ pub async fn train(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResu
             return Err(e);
         }
     };
-    let clone: Clone = sqlx::query_as(&format!(
+    Ok(sqlx::query_as(&format!(
         "UPDATE clones SET persona = $2, persona_updated_at = now(), status = 'ready', updated_at = now() WHERE id = $1 RETURNING {CLONE_COLS}"
     ))
     .bind(c.id)
     .bind(serde_json::to_value(&persona).map_err(|e| anyhow::anyhow!(e))?)
     .fetch_one(&st.db)
-    .await?;
-    auth::audit(&st.db, Some(u.id), "clone.train", Some(c.id.to_string()), json!({ "samples": samples.len() })).await;
-    Ok(Json(clone))
+    .await?)
 }
 
 /// Prompt de sistema do clone, para o app rodar a conversa num modelo local (no Mac)

@@ -5,10 +5,10 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use super::pipeline::{context_str, handle_inbound};
 use super::{Credentials, Inbound, IntegrationRow, oauth};
+use crate::absorb::{self, Item};
 use crate::AppState;
 use crate::config::OAuthApp;
 use crate::error::{AppError, AppResult};
@@ -149,7 +149,77 @@ pub async fn gmail_sync(st: &AppState, integ: &IntegrationRow, creds: &Credentia
             handled += 1;
         }
     }
+    if let Err(e) = gmail_absorb_sent(st, integ, creds).await {
+        absorb::mark_run(st, integ.clone_id, "email_sent", 0, Some(e.to_string())).await?;
+    }
     Ok(handled)
+}
+
+/// Quanto do passado absorver na primeira vez: 6 meses, até 500 emails.
+const SENT_BACKFILL_DAYS: i64 = 180;
+const SENT_MAX: usize = 500;
+
+/// Cursor próprio dos enviados, gravado na hora (independe do cursor das respostas).
+async fn save_cursor(st: &AppState, integ: &IntegrationRow, key: &str, value: i64) -> AppResult<()> {
+    sqlx::query("UPDATE integrations SET cursor = cursor || $2 WHERE id = $1")
+        .bind(integ.id)
+        .bind(json!({ key: value }))
+        .execute(&st.db)
+        .await?;
+    Ok(())
+}
+
+/// Emails que a pessoa mandou viram amostras de estilo (sem a parte citada).
+pub fn sent_email_item(id: &str, msg: &Value) -> Option<Item> {
+    let email = parse_gmail_message(msg);
+    let body = strip_quoted(&email.body);
+    if body.is_empty() {
+        return None;
+    }
+    let headers = msg["payload"]["headers"].as_array().cloned().unwrap_or_default();
+    let to = headers
+        .iter()
+        .find(|h| h["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case("To")))
+        .and_then(|h| h["value"].as_str())
+        .map(String::from);
+    let at = msg["internalDate"].as_str().and_then(|d| d.parse::<i64>().ok()).and_then(DateTime::from_timestamp_millis);
+    let content = if email.subject.is_empty() { body } else { format!("Assunto: {}\n\n{body}", email.subject) };
+    Some(Item { external_id: id.to_string(), content, contact: to, occurred_at: at })
+}
+
+/// Absorve os emails enviados: na primeira vez busca os últimos 6 meses, depois só os novos.
+pub async fn gmail_absorb_sent(st: &AppState, integ: &IntegrationRow, creds: &Credentials) -> AppResult<usize> {
+    if !absorb::is_enabled(st, integ.clone_id, "email_sent").await? {
+        return Ok(0);
+    }
+    let started = Utc::now().timestamp();
+    let after = integ.cursor["sent_since"].as_i64().unwrap_or(started - SENT_BACKFILL_DAYS * 86_400);
+    let q = format!("in:sent after:{after}");
+    let (mut items, mut page): (Vec<Item>, Option<String>) = (Vec::new(), None);
+    'pages: loop {
+        let mut query = vec![("q", q.clone()), ("maxResults", "100".into())];
+        if let Some(p) = &page {
+            query.push(("pageToken", p.clone()));
+        }
+        let list = get(st, creds, &format!("{GMAIL}/messages"), &query).await?;
+        for m in list["messages"].as_array().into_iter().flatten() {
+            if items.len() >= SENT_MAX {
+                break 'pages;
+            }
+            let id = m["id"].as_str().unwrap_or_default();
+            let msg = get(st, creds, &format!("{GMAIL}/messages/{id}"), &[("format", "full".into())]).await?;
+            if let Some(it) = sent_email_item(id, &msg) {
+                items.push(it);
+            }
+        }
+        match list["nextPageToken"].as_str() {
+            Some(p) => page = Some(p.to_string()),
+            None => break,
+        }
+    }
+    let added = absorb::store(st, integ.clone_id, "email_sent", "text", items).await?;
+    save_cursor(st, integ, "sent_since", started - 60).await?;
+    Ok(added)
 }
 
 pub fn build_reply_mime(to: &str, subject: &str, in_reply_to: &str, text: &str) -> String {
@@ -175,6 +245,8 @@ pub async fn chat_sync(st: &AppState, integ: &IntegrationRow, creds: &Credential
     let me = format!("users/{}", creds.extra["sub"].as_str().unwrap_or_default());
     let after = DateTime::from_timestamp(since(integ), 0).unwrap_or_else(Utc::now).to_rfc3339();
     let spaces = get(st, creds, &format!("{CHAT}/spaces"), &[("filter", "spaceType = \"DIRECT_MESSAGE\"".into()), ("pageSize", "50".into())]).await?;
+    let learn = absorb::is_enabled(st, integ.clone_id, "google_chat_sent").await?;
+    let mut own = Vec::new();
     let mut handled = 0;
     for space in spaces["spaces"].as_array().into_iter().flatten() {
         let name = space["name"].as_str().unwrap_or_default();
@@ -187,7 +259,19 @@ pub async fn chat_sync(st: &AppState, integ: &IntegrationRow, creds: &Credential
         .await?;
         for m in msgs["messages"].as_array().into_iter().flatten() {
             let sender = m["sender"]["name"].as_str().unwrap_or_default();
-            if sender == me || m["sender"]["type"] == "BOT" {
+            if m["sender"]["type"] == "BOT" {
+                continue;
+            }
+            if sender == me {
+                // O que a própria pessoa escreve não é respondido, mas ensina o estilo.
+                if learn {
+                    own.push(Item {
+                        external_id: m["name"].as_str().unwrap_or_default().to_string(),
+                        content: m["text"].as_str().unwrap_or_default().to_string(),
+                        contact: None,
+                        occurred_at: m["createTime"].as_str().and_then(|t| t.parse().ok()),
+                    });
+                }
                 continue;
             }
             let inbound = Inbound {
@@ -201,6 +285,9 @@ pub async fn chat_sync(st: &AppState, integ: &IntegrationRow, creds: &Credential
                 handled += 1;
             }
         }
+    }
+    if learn {
+        absorb::store(st, integ.clone_id, "google_chat_sent", "text", own).await?;
     }
     Ok(handled)
 }
@@ -219,7 +306,10 @@ pub async fn meet_sync(st: &AppState, integ: &IntegrationRow, creds: &Credential
     let me = format!("users/{}", creds.extra["sub"].as_str().unwrap_or_default());
     let after = DateTime::from_timestamp(since(integ), 0).unwrap_or_else(Utc::now).to_rfc3339();
     let records = get(st, creds, &format!("{MEET}/conferenceRecords"), &[("filter", format!("end_time>\"{after}\""))]).await?;
-    let mut added = 0;
+    if !absorb::is_enabled(st, integ.clone_id, "google_meet").await? {
+        return Ok(0);
+    }
+    let mut items = Vec::new();
     for rec in records["conferenceRecords"].as_array().into_iter().flatten() {
         let rec_name = rec["name"].as_str().unwrap_or_default();
         let participants = get(st, creds, &format!("{MEET}/{rec_name}/participants"), &[]).await?;
@@ -244,16 +334,15 @@ pub async fn meet_sync(st: &AppState, integ: &IntegrationRow, creds: &Credential
             if lines.is_empty() {
                 continue;
             }
-            sqlx::query("INSERT INTO samples (id, clone_id, source, content) VALUES ($1, $2, 'google_meet', $3)")
-                .bind(Uuid::new_v4())
-                .bind(integ.clone_id)
-                .bind(lines.join("\n"))
-                .execute(&st.db)
-                .await?;
-            added += 1;
+            items.push(Item {
+                external_id: t_name.to_string(),
+                content: lines.join("\n"),
+                contact: None,
+                occurred_at: rec["endTime"].as_str().and_then(|t| t.parse().ok()),
+            });
         }
     }
-    Ok(added)
+    absorb::store(st, integ.clone_id, "google_meet", "speech", items).await
 }
 
 #[cfg(test)]
@@ -285,5 +374,19 @@ mod tests {
         assert!(m.contains("In-Reply-To: <abc@mail>"));
         assert!(m.ends_with("\r\n\r\nTopo!"));
         assert!(build_reply_mime("a", "RE: x", "", "y").contains("Subject: RE: x"));
+    }
+
+    #[test]
+    fn sent_email_becomes_sample_without_quote() {
+        let body = B64URL.encode("Fechado, te mando amanhã.\n\nEm seg, 1 de dez, Bia escreveu:\n> pode mandar?");
+        let msg = json!({
+            "internalDate": "1765000000000",
+            "payload": { "mimeType": "text/plain", "body": { "data": body },
+                "headers": [{ "name": "Subject", "value": "Re: proposta" }, { "name": "To", "value": "Bia <bia@x.com>" }] }
+        });
+        let it = sent_email_item("g1", &msg).expect("amostra");
+        assert_eq!(it.content, "Assunto: Re: proposta\n\nFechado, te mando amanhã.");
+        assert_eq!(it.contact.as_deref(), Some("Bia <bia@x.com>"));
+        assert!(it.occurred_at.is_some());
     }
 }

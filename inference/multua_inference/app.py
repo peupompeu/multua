@@ -104,6 +104,51 @@ async def transcribe(body: TranscribeIn) -> dict:
     return {"text": text}
 
 
+class FacesIn(BaseModel):
+    image_b64: str
+
+
+@app.post("/v1/face/analyze", dependencies=[Depends(auth)])
+async def face_analyze(body: FacesIn) -> dict:
+    """Rostos de uma imagem (para o escaneamento guiado): vetor, giro e tamanho."""
+    faces = await run_in_threadpool(backend.faces, decode_image(body.image_b64))
+    return {"faces": [f.__dict__ for f in faces]}
+
+
+class MatchIn(BaseModel):
+    enrolled: list[list[float]] = Field(min_length=1, max_length=64)
+    images_b64: list[str] = Field(min_length=1, max_length=32)
+    threshold: float = Field(default=0.5, ge=0.2, le=0.8)
+
+
+@app.post("/v1/face/match", dependencies=[Depends(auth)])
+async def face_match(body: MatchIn) -> dict:
+    """Para cada foto, diz se a pessoa do escaneamento aparece nela. As fotos não são guardadas."""
+    import numpy as np
+
+    enrolled = np.asarray(body.enrolled, dtype=np.float32)
+
+    def run() -> list[dict]:
+        out = []
+        for b in body.images_b64:
+            faces = backend.faces(decode_image(b))
+            best = None
+            for f in faces:
+                d = float(np.min(np.linalg.norm(enrolled - np.asarray(f.embedding, dtype=np.float32), axis=1)))
+                if best is None or d < best[0]:
+                    best = (d, f)
+            out.append({
+                "faces": len(faces),
+                "distance": None if best is None else best[0],
+                "match": best is not None and best[0] <= body.threshold,
+                "solo": len(faces) == 1,
+                "size": None if best is None else best[1].size,
+            })
+        return out
+
+    return {"results": await run_in_threadpool(run)}
+
+
 def _mark_mp4(mp4: bytes, clone_id: str | None) -> bytes:
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)

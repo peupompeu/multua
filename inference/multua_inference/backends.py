@@ -47,6 +47,15 @@ def decode_image(b64: str) -> Image.Image:
     return Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
 
 
+@dataclass
+class Face:
+    embedding: list[float]
+    # Giro da cabeça estimado: negativo = para a esquerda da imagem, positivo = direita.
+    yaw: float
+    box: tuple[int, int, int, int]  # top, right, bottom, left
+    size: float  # fração da imagem ocupada pelo rosto
+
+
 class Backend(Protocol):
     name: str
 
@@ -55,6 +64,7 @@ class Backend(Protocol):
     def image(self, prompt: str, refs: list[Image.Image], width: int, height: int, seed: int) -> Image.Image: ...
     def lipsync(self, face: Image.Image, audio: Audio) -> bytes: ...
     def transcribe(self, audio: Audio, language: str | None) -> str: ...
+    def faces(self, img: Image.Image) -> list[Face]: ...
 
 
 class StubBackend:
@@ -90,6 +100,18 @@ class StubBackend:
 
     def transcribe(self, audio: Audio, language: str | None) -> str:
         return f"[stub] {len(audio.samples) / audio.sr:.1f}s de áudio"
+
+    def faces(self, img: Image.Image) -> list[Face]:
+        # Stub: imagem quase preta = sem rosto; a cor média vira o "vetor" (mesma
+        # cor = mesma pessoa) e o canal azul simula o giro da cabeça.
+        arr = np.asarray(img.convert("RGB").resize((32, 32)), dtype=np.float32) / 255
+        mean = arr.reshape(-1, 3).mean(axis=0)
+        if mean.max() < 0.05:
+            return []
+        vec = np.zeros(128, dtype=np.float32)
+        vec[:2] = mean[:2]
+        h, w = img.height, img.width
+        return [Face(vec.tolist(), float(mean[2] * 2 - 1), (0, w, h, 0), 0.4)]
 
 
 def _still_video(face: Image.Image, audio: Audio) -> bytes:
@@ -207,6 +229,23 @@ class ModelsBackend:
             return _still_video(face, audio)
         return _musetalk(Path(self.musetalk_dir), face, audio)
 
+    def faces(self, img: Image.Image) -> list[Face]:
+        # face_recognition (MIT) com os modelos públicos do dlib. Usamos só o modelo
+        # de 5 pontos: o de 68 pontos foi treinado em dados de uso não comercial.
+        import face_recognition
+
+        rgb = np.asarray(img.convert("RGB"))
+        boxes = face_recognition.face_locations(rgb, model="hog")
+        if not boxes:
+            return []
+        encs = face_recognition.face_encodings(rgb, boxes, num_jitters=1, model="small")
+        marks = face_recognition.face_landmarks(rgb, boxes, model="small")
+        out = []
+        for box, enc, lm in zip(boxes, encs, marks):
+            top, right, bottom, left = box
+            out.append(Face(enc.tolist(), _yaw(lm), box, (bottom - top) * (right - left) / (rgb.shape[0] * rgb.shape[1])))
+        return out
+
     def transcribe(self, audio: Audio, language: str | None) -> str:
         model = self._load_whisper()
         if audio.sr != 16000:
@@ -216,6 +255,16 @@ class ModelsBackend:
             samples = audio.samples
         segments, _ = model.transcribe(samples, language=language, vad_filter=True)
         return " ".join(s.text.strip() for s in segments)
+
+
+def _yaw(lm: dict) -> float:
+    """Giro aproximado a partir de 5 pontos: posição do nariz entre os olhos."""
+    left = np.mean(lm.get("left_eye", [(0, 0)]), axis=0)
+    right = np.mean(lm.get("right_eye", [(0, 0)]), axis=0)
+    nose = np.mean(lm.get("nose_tip", [(0, 0)]), axis=0)
+    mid = (left + right) / 2
+    span = max(float(np.linalg.norm(right - left)), 1.0)
+    return float(np.clip((nose[0] - mid[0]) / span * 2, -1, 1))
 
 
 def _musetalk(root: Path, face: Image.Image, audio: Audio) -> bytes:

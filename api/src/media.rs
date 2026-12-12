@@ -73,6 +73,22 @@ pub struct Reference {
     pub transcript: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FaceInfo {
+    pub embedding: Vec<f32>,
+    pub yaw: f32,
+    pub size: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FaceMatch {
+    pub faces: u32,
+    #[serde(rename = "match")]
+    pub matched: bool,
+    pub solo: bool,
+    pub distance: Option<f32>,
+}
+
 #[derive(Deserialize)]
 pub struct Generated {
     pub mime: String,
@@ -144,6 +160,39 @@ impl Inference {
         let out: Generated = res.json().await?;
         let data = base64::engine::general_purpose::STANDARD.decode(out.data_b64)?;
         Ok((out.mime, data))
+    }
+
+    async fn call(&self, path: &str, body: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        let mut req = self.http.post(format!("{}{path}", self.base_url)).json(&body);
+        if let Some(t) = &self.token {
+            req = req.bearer_auth(t);
+        }
+        let res = req.send().await?;
+        if !res.status().is_success() {
+            let status = res.status();
+            let text = res.text().await.unwrap_or_default();
+            anyhow::bail!("inferência respondeu {status}: {}", text.chars().take(300).collect::<String>());
+        }
+        Ok(res.json().await?)
+    }
+
+    /// Rostos de uma imagem: vetor de 128 dimensões, giro da cabeça e tamanho.
+    pub async fn faces(&self, image: &[u8]) -> anyhow::Result<Vec<FaceInfo>> {
+        use base64::Engine;
+        let v = self
+            .call("/v1/face/analyze", serde_json::json!({ "image_b64": base64::engine::general_purpose::STANDARD.encode(image) }))
+            .await?;
+        Ok(serde_json::from_value(v["faces"].clone())?)
+    }
+
+    /// Para cada foto, se a pessoa (vetores do escaneamento) aparece sozinha nela.
+    pub async fn match_faces(&self, enrolled: &[Vec<f32>], images: &[&[u8]]) -> anyhow::Result<Vec<FaceMatch>> {
+        use base64::Engine;
+        let b64: Vec<String> = images.iter().map(|i| base64::engine::general_purpose::STANDARD.encode(i)).collect();
+        let v = self
+            .call("/v1/face/match", serde_json::json!({ "enrolled": enrolled, "images_b64": b64 }))
+            .await?;
+        Ok(serde_json::from_value(v["results"].clone())?)
     }
 
     pub async fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String> {

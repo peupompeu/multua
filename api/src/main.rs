@@ -1,5 +1,6 @@
 //! Multua API: backend do clone digital.
 
+mod absorb;
 mod auth;
 mod claude;
 mod config;
@@ -61,6 +62,7 @@ async fn main() -> anyhow::Result<()> {
     };
 
     tracing::info!(llm = %state.llm.describe(), "modelo de texto");
+    tokio::spawn(absorb::retrain_loop(state.clone()));
     if state.vault.is_configured() {
         tokio::spawn(connectors::worker::run(state.clone()));
     } else {

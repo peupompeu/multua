@@ -240,6 +240,25 @@ pub async fn slack_webhook(State(st): State<AppState>, headers: HeaderMap, body:
             }
             Ok(StatusCode::OK.into_response())
         }
+        SlackEvent::Own { account, ts, text } => {
+            if let Some(integ) = integration_by_account(&st, "slack", &account).await? {
+                let st2 = st.clone();
+                tokio::spawn(async move {
+                    let item = crate::absorb::Item { external_id: ts, content: text, contact: None, occurred_at: Some(Utc::now()) };
+                    let res = async {
+                        if crate::absorb::is_enabled(&st2, integ.clone_id, "slack_sent").await? {
+                            crate::absorb::store(&st2, integ.clone_id, "slack_sent", "text", vec![item]).await?;
+                        }
+                        Ok::<_, AppError>(())
+                    }
+                    .await;
+                    if let Err(e) = res {
+                        tracing::warn!(error = ?e, "falha ao absorver mensagem do Slack");
+                    }
+                });
+            }
+            Ok(StatusCode::OK.into_response())
+        }
         SlackEvent::Ignore => Ok(StatusCode::OK.into_response()),
     }
 }
