@@ -1,6 +1,5 @@
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,10 +17,15 @@ pub struct Integration {
     pub channel: String,
     pub status: String,
     pub reply_mode: String,
+    pub external_account_id: Option<String>,
+    pub last_sync_at: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
+    pub pending_drafts: i64,
     pub created_at: DateTime<Utc>,
 }
 
-const COLS: &str = "id, channel, status, reply_mode, created_at";
+const COLS: &str = "id, channel, status, reply_mode, external_account_id, last_sync_at, last_error,
+    (SELECT count(*) FROM drafts d WHERE d.integration_id = integrations.id AND d.status = 'pending') AS pending_drafts, created_at";
 
 pub async fn catalog() -> Json<&'static [Channel]> {
     Json(CHANNELS)
@@ -59,7 +63,7 @@ pub async fn connect(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b):
     auth::audit(&st.db, Some(u.id), "integration.connect", Some(integ.id.to_string()), json!({ "channel": channel.id })).await;
     Ok(Json(json!({
         "integration": integ,
-        "next_step": if channel.implemented { "authorize" } else { "coming_soon" },
+        "next_step": match channel.id { "whatsapp" => "credentials", _ => "authorize" },
     })))
 }
 
@@ -95,12 +99,11 @@ pub async fn update(
     .ok_or(AppError::NotFound)
 }
 
-/// Ponto de entrada dos webhooks dos canais. Ainda não processa: só confirma o
-/// recebimento para que a configuração dos apps nos provedores possa ser testada.
-pub async fn webhook(Path(channel): Path<String>, body: String) -> AppResult<StatusCode> {
-    if integrations::find(&channel).is_none() {
-        return Err(AppError::NotFound);
-    }
-    tracing::info!(channel, bytes = body.len(), "webhook recebido (adaptador ainda não implementado)");
-    Ok(StatusCode::ACCEPTED)
+/// O que o servidor oferece de modelos (o app usa para escolher entre local e nuvem).
+pub async fn runtime(State(st): State<AppState>) -> Json<Value> {
+    Json(json!({
+        "llm": st.llm.describe(),
+        "inference": st.config.inference_url.is_some(),
+        "connectors": st.vault.is_configured(),
+    }))
 }

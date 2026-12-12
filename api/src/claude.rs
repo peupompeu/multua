@@ -79,6 +79,28 @@ impl ClaudeClient {
         serde_json::from_str(&text).map_err(|e| AppError::Other(anyhow::anyhow!("JSON inválido do modelo: {e}")))
     }
 
+    /// Resposta completa, sem streaming (usada nos canais).
+    pub async fn complete_text(&self, system: &str, turns: &[ChatTurn]) -> AppResult<String> {
+        let body = json!({
+            "model": self.model,
+            "max_tokens": 16000,
+            "system": system,
+            "fallbacks": "default",
+            "output_config": { "effort": "medium" },
+            "messages": turns,
+        });
+        let resp = self.request(&body)?.send().await.map_err(|e| anyhow::anyhow!(e))?;
+        let status = resp.status();
+        let payload: Value = resp.json().await.map_err(|e| anyhow::anyhow!(e))?;
+        if !status.is_success() {
+            return Err(AppError::Other(anyhow::anyhow!("Claude respondeu {status}: {payload}")));
+        }
+        if payload["stop_reason"] == "refusal" {
+            return Err(AppError::BadRequest("o modelo recusou responder".into()));
+        }
+        Ok(extract_text(&payload))
+    }
+
     /// Conversa em streaming: devolve os pedaços de texto à medida que chegam.
     pub async fn stream_chat(
         &self,

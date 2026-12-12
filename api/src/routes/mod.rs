@@ -5,8 +5,9 @@ use crate::AppState;
 
 mod accounts;
 mod admin;
-mod chat;
-mod clone;
+pub mod chat;
+pub mod clone;
+mod connectors;
 mod consent;
 mod integrations;
 mod media;
@@ -35,8 +36,17 @@ pub fn router(state: AppState) -> Router {
         // Canais
         .route("/channels", get(integrations::catalog))
         .route("/clone/integrations", get(integrations::list).post(integrations::connect))
-        .route("/clone/integrations/{id}", patch(integrations::update))
-        .route("/webhooks/{channel}", post(integrations::webhook))
+        .route("/clone/integrations/{id}", patch(integrations::update).delete(connectors::disconnect))
+        .route("/clone/integrations/{id}/sync", post(connectors::sync_now))
+        .route("/clone/integrations/whatsapp/credentials", post(connectors::whatsapp_credentials))
+        .route("/clone/connect/{channel}", get(connectors::authorize))
+        .route("/oauth/{provider}/callback", get(connectors::oauth_callback))
+        .route("/clone/drafts", get(connectors::list_drafts))
+        .route("/clone/drafts/{id}/approve", post(connectors::approve_draft))
+        .route("/clone/drafts/{id}/discard", post(connectors::discard_draft))
+        .route("/webhooks/slack", post(connectors::slack_webhook))
+        .route("/webhooks/whatsapp", get(connectors::whatsapp_verify).post(connectors::whatsapp_webhook))
+        .route("/runtime", get(integrations::runtime))
         // Backoffice
         .route("/admin/stats", get(admin::stats))
         .route("/admin/users", get(admin::list_users))
@@ -46,5 +56,6 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/clones", get(admin::list_clones))
         .route("/admin/media-jobs", get(admin::list_media_jobs))
         .route("/admin/audit", get(admin::list_audit))
+        .route("/admin/integrations", get(admin::list_integrations))
         .with_state(state)
 }

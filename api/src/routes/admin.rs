@@ -257,3 +257,34 @@ pub async fn list_audit(State(st): State<AppState>, _a: AdminUser, Query(q): Que
         .await?,
     ))
 }
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct IntegrationAdminRow {
+    pub id: Uuid,
+    pub owner_email: String,
+    pub channel: String,
+    pub status: String,
+    pub reply_mode: String,
+    pub last_sync_at: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
+    pub pending_drafts: i64,
+    pub sent_drafts: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+pub async fn list_integrations(State(st): State<AppState>, _a: AdminUser, Query(q): Query<ListQuery>) -> AppResult<Json<Vec<IntegrationAdminRow>>> {
+    Ok(Json(
+        sqlx::query_as(
+            "SELECT i.id, u.email AS owner_email, i.channel, i.status, i.reply_mode, i.last_sync_at, i.last_error,
+                    (SELECT count(*) FROM drafts d WHERE d.integration_id = i.id AND d.status = 'pending') AS pending_drafts,
+                    (SELECT count(*) FROM drafts d WHERE d.integration_id = i.id AND d.status = 'sent') AS sent_drafts,
+                    i.created_at
+             FROM integrations i JOIN clones c ON c.id = i.clone_id JOIN users u ON u.id = c.owner_id
+             ORDER BY i.created_at DESC LIMIT $1 OFFSET $2",
+        )
+        .bind(q.limit())
+        .bind(q.offset())
+        .fetch_all(&st.db)
+        .await?,
+    ))
+}

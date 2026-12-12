@@ -153,8 +153,8 @@ pub async fn train(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResu
     let refs: Vec<SampleRef> = samples.iter().map(|s| SampleRef { source: &s.source, content: &s.content }).collect();
     let prompt = persona::build_training_prompt(&c.display_name, &c.bio, &c.questionnaire, &refs);
     let result = st
-        .claude
-        .complete_json(persona::TRAINING_SYSTEM, &prompt, persona::persona_schema(), "high")
+        .llm
+        .complete_json(persona::TRAINING_SYSTEM, &prompt, persona::persona_schema())
         .await
         .and_then(|v| {
             serde_json::from_value::<Persona>(v)

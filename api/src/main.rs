@@ -3,8 +3,11 @@
 mod auth;
 mod claude;
 mod config;
+mod connectors;
+mod crypto;
 mod error;
 mod integrations;
+mod llm;
 mod media;
 mod persona;
 mod routes;
@@ -18,13 +21,16 @@ use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
-use crate::claude::ClaudeClient;
 use crate::config::Config;
+use crate::crypto::Vault;
+use crate::llm::Llm;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: sqlx::PgPool,
-    pub claude: ClaudeClient,
+    pub llm: Llm,
+    pub vault: Vault,
+    pub http: reqwest::Client,
     pub config: Arc<Config>,
 }
 
@@ -46,9 +52,18 @@ async fn main() -> anyhow::Result<()> {
 
     let state = AppState {
         db,
-        claude: ClaudeClient::new(&config),
+        llm: Llm::from_config(&config),
+        vault: Vault::new(config.token_encryption_key.as_deref())?,
+        http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?,
         config: config.clone(),
     };
+
+    tracing::info!(llm = %state.llm.describe(), "modelo de texto");
+    if state.vault.is_configured() {
+        tokio::spawn(connectors::worker::run(state.clone()));
+    } else {
+        tracing::warn!("TOKEN_ENCRYPTION_KEY ausente: conectores desativados");
+    }
 
     let origins: Vec<HeaderValue> = config
         .cors_origins

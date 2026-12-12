@@ -24,6 +24,7 @@ pub struct Conversation {
     pub id: Uuid,
     pub channel: String,
     pub title: String,
+    pub contact_name: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -38,7 +39,7 @@ pub struct Message {
 pub async fn list_conversations(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Vec<Conversation>>> {
     let c = require_clone(&st, u.id).await?;
     Ok(Json(
-        sqlx::query_as("SELECT id, channel, title, created_at FROM conversations WHERE clone_id = $1 ORDER BY created_at DESC")
+        sqlx::query_as("SELECT id, channel, title, contact_name, created_at FROM conversations WHERE clone_id = $1 ORDER BY created_at DESC")
             .bind(c.id)
             .fetch_all(&st.db)
             .await?,
@@ -58,7 +59,7 @@ pub async fn create_conversation(
     let c = require_clone(&st, u.id).await?;
     Ok(Json(
         sqlx::query_as(
-            "INSERT INTO conversations (id, clone_id, title) VALUES ($1, $2, $3) RETURNING id, channel, title, created_at",
+            "INSERT INTO conversations (id, clone_id, title) VALUES ($1, $2, $3) RETURNING id, channel, title, contact_name, created_at",
         )
         .bind(Uuid::new_v4())
         .bind(c.id)
@@ -132,7 +133,7 @@ pub async fn send_message(
     let turns = to_turns(&history);
 
     let system = persona::build_system_prompt(&clone.display_name, &persona, &channel);
-    let upstream = st.claude.stream_chat(&system, &turns).await?;
+    let upstream = st.llm.stream_chat(&system, &turns).await?;
     let db = st.db.clone();
 
     let stream = async_stream::stream! {
