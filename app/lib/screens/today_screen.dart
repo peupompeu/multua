@@ -94,18 +94,18 @@ class _TodayScreenState extends State<TodayScreen> {
         Section.train,
       ),
       (
-        'Mostre como você escreve',
+        'Ligue as fontes',
         _samples == 0
-            ? 'Cole mensagens e emails seus'
-            : plural(_samples, 'amostra enviada', 'amostras enviadas'),
+            ? 'WhatsApp, emails, voz e rosto, absorvidos sozinhos'
+            : plural(_samples, 'amostra absorvida', 'amostras absorvidas'),
         _samples >= 3,
         Section.train,
       ),
       (
-        'Treine o clone',
+        'Primeiro treino',
         clone.isReady
-            ? 'Persona gerada a partir das amostras'
-            : 'Gera a persona a partir das amostras',
+            ? 'Persona gerada, e retreinada sozinha'
+            : 'Acontece sozinho com as primeiras amostras',
         clone.isReady,
         Section.train,
       ),

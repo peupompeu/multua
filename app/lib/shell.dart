@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'absorber.dart';
 import 'api.dart';
 import 'local_llm.dart';
 import 'models.dart';
@@ -19,7 +20,7 @@ import 'widgets/ui.dart';
 
 enum Section {
   today('Hoje', Icons.radio_button_unchecked),
-  train('Treinar', Icons.edit_note),
+  train('Aprender', Icons.graphic_eq),
   chat('Conversar', Icons.chat_bubble_outline),
   approvals('Aprovações', Icons.done_all),
   channels('Canais', Icons.hub_outlined),
@@ -61,10 +62,12 @@ class _ShellState extends State<Shell> {
   int _pending = 0;
   bool _busy = false;
   Timer? _poll;
+  late final Absorber _absorber = Absorber(widget.api)..start();
 
   @override
   void initState() {
     super.initState();
+    _absorber.addListener(_onAbsorb);
     _refreshBadge();
     _poll = Timer.periodic(const Duration(seconds: 30), (_) => _refreshBadge());
   }
@@ -72,7 +75,13 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     _poll?.cancel();
+    _absorber.removeListener(_onAbsorb);
+    _absorber.dispose();
     super.dispose();
+  }
+
+  void _onAbsorb() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _refreshBadge() async {
@@ -86,6 +95,9 @@ class _ShellState extends State<Shell> {
 
   PresenceState get _presence {
     if (_busy) return PresenceState.thinking;
+    if (_absorber.calling || _absorber.busy.isNotEmpty) {
+      return PresenceState.learning;
+    }
     if (!widget.clone.isReady) return PresenceState.empty;
     return PresenceState.idle;
   }
@@ -102,6 +114,7 @@ class _ShellState extends State<Shell> {
       ),
       Section.train => TrainScreen(
         api: api,
+        absorber: _absorber,
         clone: widget.clone,
         onTrained: widget.onChanged,
         onBusy: (b) => setState(() => _busy = b),
@@ -263,12 +276,16 @@ class _Sidebar extends StatelessWidget {
                         children: [
                           StatusDot(
                             on: clone.isReady,
-                            live: presence == PresenceState.thinking,
+                            live:
+                                presence == PresenceState.thinking ||
+                                presence == PresenceState.learning,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             presence == PresenceState.thinking
                                 ? 'pensando'
+                                : presence == PresenceState.learning
+                                ? 'aprendendo'
                                 : clone.isReady
                                 ? 'pronto'
                                 : 'em formação',

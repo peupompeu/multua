@@ -276,6 +276,61 @@ class Api {
   Future<void> deleteReference(String id) =>
       _send('DELETE', '/clone/references/$id');
 
+  // Aprendizado passivo
+  Future<AbsorbState> sources() async =>
+      AbsorbState.fromJson(await _send('GET', '/clone/sources'));
+  Future<void> setSource(String id, bool enabled, {bool accept = false}) =>
+      _send('PUT', '/clone/sources/$id', {
+        'enabled': enabled,
+        'accept': accept,
+      });
+  Future<void> forgetSource(String id) => _send('DELETE', '/clone/sources/$id');
+  Future<int> importItems(String id, List<Map<String, dynamic>> items) async =>
+      ((await _send('POST', '/clone/sources/$id/import', {'items': items}))
+              as Map)['added']
+          as int;
+  Future<List<ReadingPhrase>> readingScript() async =>
+      ((await _send('GET', '/clone/reading-script'))['phrases'] as List)
+          .map((j) => ReadingPhrase.fromJson(j))
+          .toList();
+  Future<Map<String, dynamic>> uploadVoice(
+    String source,
+    Uint8List audio, {
+    String? phraseId,
+    String mime = 'audio/wav',
+  }) async => Map<String, dynamic>.from(
+    await _send('POST', '/clone/voice', {
+      'source': source,
+      'phrase_id': ?phraseId,
+      'mime': mime,
+      'data_b64': base64Encode(audio),
+    }),
+  );
+  Future<Map<String, dynamic>> faceScan(
+    List<(String pose, Uint8List jpeg)> frames,
+  ) async => Map<String, dynamic>.from(
+    await _send('POST', '/clone/face/scan', {
+      'frames': [
+        for (final f in frames)
+          {'pose': f.$1, 'mime': 'image/jpeg', 'data_b64': base64Encode(f.$2)},
+      ],
+    }),
+  );
+  Future<Map<String, dynamic>> facePhotos(
+    List<(String id, Uint8List jpeg)> photos,
+  ) async => Map<String, dynamic>.from(
+    await _send('POST', '/clone/face/photos', {
+      'photos': [
+        for (final p in photos)
+          {
+            'external_id': p.$1,
+            'mime': 'image/jpeg',
+            'data_b64': base64Encode(p.$2),
+          },
+      ],
+    }),
+  );
+
   // Modo local
   Future<String> systemPrompt() async =>
       (await _send('GET', '/clone/system-prompt'))['system'] as String;

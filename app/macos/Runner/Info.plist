@@ -28,5 +28,11 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSCameraUsageDescription</key>
+	<string>O Multua usa a câmera só durante o escaneamento do rosto, para o clone aprender sua aparência.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O Multua grava só a sua voz, na leitura guiada e nas ligações que você escolher gravar.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>O Multua procura fotos em que você aparece sozinho. As outras são descartadas logo depois da comparação.</string>
 </dict>
 </plist>

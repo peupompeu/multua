@@ -215,3 +215,64 @@ class MediaReference {
 }
 
 DateTime? _date(dynamic v) => v == null ? null : DateTime.parse(v).toLocal();
+
+/// Uma fonte de onde o clone absorve o jeito da pessoa.
+class AbsorbSource {
+  AbsorbSource.fromJson(Map<String, dynamic> j)
+    : id = j['id'],
+      group = j['group'],
+      name = j['name'],
+      detail = j['detail'],
+      runsOn = j['runs_on'],
+      channel = j['channel'],
+      biometric = j['biometric'] == true,
+      available = j['available'] == true,
+      enabled = j['enabled'] == true,
+      samples = (j['samples'] ?? 0) as int,
+      media = (j['media'] ?? 0) as int,
+      lastRunAt = j['last_run_at'] == null
+          ? null
+          : DateTime.parse(j['last_run_at']).toLocal(),
+      lastError = j['last_error'];
+
+  final String id, group, name, detail, runsOn;
+  final String? channel, lastError;
+  final bool biometric, available, enabled;
+  final int samples, media;
+  final DateTime? lastRunAt;
+
+  bool get onMac => runsOn == 'mac';
+  int get total => samples + media;
+}
+
+class AbsorbState {
+  AbsorbState.fromJson(Map<String, dynamic> j)
+    : sources = (j['sources'] as List)
+          .map((s) => AbsorbSource.fromJson(Map<String, dynamic>.from(s)))
+          .toList(),
+      autoTrain = j['auto_train'] == true,
+      pending = (j['pending_samples'] ?? 0) as int,
+      retrainAt = (j['retrain_at'] ?? 10) as int;
+
+  final List<AbsorbSource> sources;
+  final bool autoTrain;
+  final int pending, retrainAt;
+
+  AbsorbSource? byId(String id) {
+    for (final s in sources) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  Iterable<AbsorbSource> group(String g) => sources.where((s) => s.group == g);
+}
+
+class ReadingPhrase {
+  ReadingPhrase.fromJson(Map<String, dynamic> j)
+    : id = j['id'],
+      text = j['text'],
+      done = j['done'] == true;
+  final String id, text;
+  final bool done;
+}

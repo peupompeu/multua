@@ -1,0 +1,62 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+/// Mensagens lidas de um banco local, prontas para a importação em lote.
+class ReadBatch {
+  ReadBatch(this.items, this.cursor);
+  final List<Map<String, dynamic>> items;
+
+  /// Maior id lido; a próxima leitura começa depois dele.
+  final int cursor;
+}
+
+class PhotoThumb {
+  PhotoThumb(this.id, this.jpeg);
+  final String id;
+  final Uint8List jpeg;
+}
+
+class NativeUnavailable implements Exception {
+  NativeUnavailable(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Extrai o texto de `attributedBody` (typedstream do NSAttributedString), onde o
+/// Mensagens guarda o texto das versões recentes do macOS quando `text` vem vazio.
+String? textFromAttributedBody(Uint8List blob) {
+  const marker = [0x4E, 0x53, 0x53, 0x74, 0x72, 0x69, 0x6E, 0x67]; // "NSString"
+  outer:
+  for (var i = 0; i + marker.length < blob.length; i++) {
+    for (var k = 0; k < marker.length; k++) {
+      if (blob[i + k] != marker[k]) continue outer;
+    }
+    // Depois do nome da classe vêm alguns bytes de controle e o '+' que abre a string.
+    var p = i + marker.length;
+    while (p < blob.length && blob[p] != 0x2B) {
+      p++;
+      if (p - i > 24) return null;
+    }
+    p++;
+    if (p >= blob.length) return null;
+    int len;
+    if (blob[p] == 0x81 && p + 2 < blob.length) {
+      len = blob[p + 1] | (blob[p + 2] << 8);
+      p += 3;
+    } else if (blob[p] == 0x82 && p + 4 < blob.length) {
+      len = blob[p + 1] | (blob[p + 2] << 8) | (blob[p + 3] << 16);
+      p += 5;
+    } else {
+      len = blob[p];
+      p += 1;
+    }
+    if (p + len > blob.length) return null;
+    try {
+      return utf8.decode(blob.sublist(p, p + len));
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
+}

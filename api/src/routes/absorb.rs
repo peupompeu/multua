@@ -185,7 +185,7 @@ pub async fn import(
 /// Frases da leitura guiada: cobrem os sons do português, perguntas, exclamações,
 /// números e frases longas, para capturar tom, ritmo e sotaque.
 pub const READING_SCRIPT: &[(&str, &str)] = &[
-    ("r01", "Oi, tudo bem? Aqui é eu mesmo, falando do meu jeito de sempre."),
+    ("r01", "Oi, tudo bem? Sou eu, falando do meu jeito de sempre."),
     ("r02", "Amanhã cedo eu passo na padaria e depois sigo direto para o trabalho."),
     ("r03", "Sério que você não viu? Foi a coisa mais engraçada da semana!"),
     ("r04", "O número é nove, oito, sete, seis, cinco, quatro, três, dois e um."),
@@ -196,7 +196,7 @@ pub const READING_SCRIPT: &[(&str, &str)] = &[
     ("r09", "Joana jogou o jarro de vidro no lixo junto com as folhas secas."),
     ("r10", "Olha, eu acho que essa ideia tem futuro, só precisa de um ajuste ou outro."),
     ("r11", "Você prefere café com leite, chá gelado ou um suco de laranja?"),
-    ("r12", "Obrigado pela paciência. Qualquer coisa, me chama que eu respondo rapidinho."),
+    ("r12", "Valeu pela paciência. Qualquer coisa, me chama que eu respondo rapidinho."),
 ];
 
 pub async fn reading_script(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Value>> {
@@ -383,7 +383,7 @@ pub async fn face_scan(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b
     let mut tx = st.db.begin().await?;
     sqlx::query("DELETE FROM media_references WHERE clone_id = $1 AND source = 'face_scan'").bind(c.id).execute(&mut *tx).await?;
     let mut yaws = Vec::new();
-    for (f, data, emb, yaw) in &accepted {
+    for (n, (f, data, emb, yaw)) in accepted.iter().enumerate() {
         let rid = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO media_references (id, clone_id, kind, mime, data, source, external_id, meta)
@@ -393,8 +393,9 @@ pub async fn face_scan(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b
         .bind(c.id)
         .bind(&f.mime)
         .bind(data)
-        .bind(&f.pose)
-        .bind(json!({ "yaw": yaw }))
+        // A mesma pose pode vir mais de uma vez (ex.: frente no começo e no fim).
+        .bind(format!("{n}-{}", f.pose))
+        .bind(json!({ "yaw": yaw, "pose": f.pose }))
         .execute(&mut *tx)
         .await?;
         sqlx::query("INSERT INTO face_embeddings (id, clone_id, reference_id, vector) VALUES ($1, $2, $3, $4)")
@@ -498,8 +499,9 @@ mod tests {
 
     #[test]
     fn similarity_tolerates_small_errors() {
-        let e = "Oi, tudo bem? Aqui é eu mesmo, falando do meu jeito de sempre.";
-        assert!(similarity(e, "oi tudo bem aqui é eu mesmo falando do meu jeito de sempre") > 0.95);
+        let e = "Oi, tudo bem? Sou eu, falando do meu jeito de sempre.";
+        assert!(similarity(e, "oi tudo bem sou eu falando do meu jeito de sempre") > 0.95);
+        assert!(similarity(e, "oi tudo bem sou eu falando do jeito de sempre") > 0.8);
         assert!(similarity(e, "pizza de calabresa") < 0.2);
     }
 }

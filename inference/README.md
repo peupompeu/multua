@@ -32,3 +32,10 @@ sincronia labial só com CUDA (no Mac sai foto parada com a voz).
 
 Variáveis: `MULTUA_BACKEND` (stub|models), `INFERENCE_TOKEN`, `TTS_MODEL`,
 `IMAGE_MODEL`, `WHISPER_MODEL`, `MUSETALK_DIR`.
+
+## Rostos
+
+- `POST /v1/face/analyze` `{image_b64}`: rostos encontrados, com vetor de 128 dimensões, giro aproximado e tamanho.
+- `POST /v1/face/match` `{enrolled, images_b64 (até 32), threshold}`: para cada imagem, quantos rostos, se a pessoa está e se está sozinha.
+
+Usa `face_recognition` com `model="small"` (5 pontos, domínio público). No backend `stub`, a cor média da imagem faz papel de vetor.

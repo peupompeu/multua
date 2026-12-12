@@ -38,6 +38,31 @@
 | Backoffice | React + Vite, sem framework de rotas | Painel interno simples; rotas `/admin/*` exigem papel `admin`. |
 | Infra | GCP: Cloud Run (3 serviços), Cloud SQL Postgres 16, Secret Manager, Artifact Registry | Serverless, escala a zero em dev, sem VPC na v0.1 (conector do Cloud SQL via IAM). |
 
+## Aprendizado passivo (v0.3)
+
+A pessoa não escreve nada para o clone. Ela liga fontes na tela Aprender e o clone absorve sozinho:
+
+| Grupo | Fonte | Onde roda | Como |
+|---|---|---|---|
+| Escrita | Gmail enviados | servidor | `in:sent`, 6 meses na primeira vez (até 500), depois só os novos |
+| Escrita | Outlook enviados | servidor | Graph `sentitems` (escopo `Mail.Read`) |
+| Escrita | Slack, Teams, Google Chat | servidor | só mensagens da própria pessoa nas DMs |
+| Escrita | WhatsApp, iMessage | Mac | lê `ChatStorage.sqlite` e `chat.db` (cópia temporária, só leitura), só `is_from_me`; importa em lote por `/clone/sources/{id}/import` |
+| Fala | Meet | servidor | só as falas da pessoa nas transcrições |
+| Fala | Leitura guiada | Mac | 12 frases foneticamente variadas; a transcrição precisa bater com a frase |
+| Fala | Ligações | Mac | grava só o microfone, trechos de 60 s, transcritos; ficam as 30 gravações mais recentes |
+| Rosto | Escaneamento | Mac | 8 poses girando a cabeça, cada quadro precisa ter um só rosto, todos da mesma pessoa |
+| Rosto | Fotos | Mac | miniaturas de 640 px da biblioteca de Fotos (a do iPhone via iCloud); ficam só fotos com a pessoa sozinha, até 60 |
+
+Regras:
+- Fontes de canal ligam por padrão quando o canal é conectado (dá para desligar). Fontes do Mac e biométricas exigem aceite explícito, registrado em `absorption_sources` e na auditoria.
+- O que o próprio clone enviou por um canal nunca vira amostra (comparado com as mensagens `role = clone`).
+- Mensagens recebidas não são lidas; códigos de verificação, links soltos e textos curtos demais são descartados.
+- Esquecer uma fonte apaga tudo que ela trouxe e desliga a fonte.
+- Retreino automático: o servidor checa a cada 10 min e retreina com 10 amostras novas (primeira vez) ou 25 (depois).
+- Rosto: `face_recognition` (MIT) com o modelo de 5 pontos do dlib, de domínio público. O de 68 pontos não é usado (treinado com dados de uso não comercial).
+- O app do Mac roda fora do sandbox para ler o WhatsApp e o Mensagens: distribuição com Developer ID e notarização, não App Store. O Mensagens pode pedir Acesso Total ao Disco. No iPhone não é possível gravar ligações nem ler o WhatsApp de outro app.
+
 ## Consentimento e segurança (voz, imagem e vídeo)
 
 Gerar mídia sintética de uma pessoa real tem risco alto de abuso (deepfake, fraude). A v0.1 já trava isso no backend (`api/src/media.rs`):
