@@ -67,7 +67,8 @@ resource "google_cloud_run_v2_job" "prefetch" {
         image   = "python:3.12-slim"
         command = ["sh", "-c"]
         # local_dir grava arquivos de verdade (sem os links simbólicos do cache do HF),
-        # que é o que o GCS montado entende bem.
+        # que é o que o GCS montado entende bem. Cada arquivo em escrita fica na memória
+        # até subir (shards de ~4 GB): poucos downloads em paralelo e 16 GiB.
         args = [<<-EOT
           pip install --quiet --root-user-action=ignore 'huggingface_hub[hf_xet]>=1.5' &&
           python - <<'PY'
@@ -76,7 +77,7 @@ resource "google_cloud_run_v2_job" "prefetch" {
           for repo in os.environ["MODELS"].split(","):
               dest = "/models/" + repo.split("/")[-1]
               print("baixando", repo, "->", dest, flush=True)
-              snapshot_download(repo, local_dir=dest, max_workers=8)
+              snapshot_download(repo, local_dir=dest, max_workers=2)
           print("pronto", flush=True)
           PY
         EOT
@@ -90,7 +91,7 @@ resource "google_cloud_run_v2_job" "prefetch" {
           value = "1"
         }
         resources {
-          limits = { cpu = "4", memory = "8Gi" }
+          limits = { cpu = "4", memory = "16Gi" }
         }
         volume_mounts {
           name       = "models"
