@@ -19,6 +19,9 @@ resource "google_project_service" "services" {
     "pubsub.googleapis.com",
     "cloudfunctions.googleapis.com",
     "eventarc.googleapis.com",
+    # Deploy pelo GitHub Actions (github.tf): troca do token OIDC e credenciais curtas.
+    "sts.googleapis.com",
+    "iamcredentials.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false
