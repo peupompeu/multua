@@ -355,14 +355,20 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
       ])
     }
     input.removeTap(onBus: 0)
+    // Com o cancelamento de eco o microfone chega em 9 canais iguais, e o
+    // reconhecimento de fala ignora buffer multicanal: manda só o canal 0, mono.
+    let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1)!
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-      guard let self else { return }
+      guard let self, let src = buffer.floatChannelData?[0],
+            let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength) else { return }
+      one.frameLength = buffer.frameLength
+      one.floatChannelData![0].update(from: src, count: Int(buffer.frameLength))
       self.lock.lock()
       let req = self.request
       self.lock.unlock()
-      req?.append(buffer)
-      if let ch = buffer.floatChannelData?[0] {
-        let n = Int(buffer.frameLength)
+      req?.append(one)
+      if let ch = one.floatChannelData?[0] {
+        let n = Int(one.frameLength)
         var sum: Float = 0
         for i in 0..<n { sum += ch[i] * ch[i] }
         let rms = sqrt(sum / Float(max(n, 1)))
