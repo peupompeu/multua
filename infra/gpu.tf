@@ -93,7 +93,8 @@ resource "google_cloud_run_v2_service" "llm" {
         }
         initial_delay_seconds = 60
         period_seconds        = 10
-        failure_threshold     = 90
+        # Leitura eager dos pesos (~15 min no 35B) mais os CUDA graphs: até 31 min.
+        failure_threshold     = 180
       }
     }
   }
