@@ -359,7 +359,7 @@ pub async fn face_scan(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b
         let data = base64::engine::general_purpose::STANDARD
             .decode(f.data_b64.trim())
             .map_err(|_| AppError::BadRequest("imagem inválida".into()))?;
-        let faces = inference.faces(&data).await.map_err(AppError::Other)?;
+        let faces = inference.faces(&data).await.map_err(face_unavailable)?;
         match faces.as_slice() {
             [one] => accepted.push((f, data, one.embedding.clone(), one.yaw)),
             [] => rejected.push(json!({ "pose": f.pose, "reason": "nenhum rosto" })),
@@ -452,7 +452,7 @@ pub async fn face_photos(State(st): State<AppState>, AuthUser(u): AuthUser, Json
         .collect::<Result<_, _>>()
         .map_err(|_| AppError::BadRequest("foto inválida".into()))?;
     let refs: Vec<&[u8]> = decoded.iter().map(|d| d.as_slice()).collect();
-    let results = inference.match_faces(&enrolled, &refs).await.map_err(AppError::Other)?;
+    let results = inference.match_faces(&enrolled, &refs).await.map_err(face_unavailable)?;
 
     let mut kept = 0;
     let mut matched = 0;
@@ -491,6 +491,12 @@ pub async fn face_photos(State(st): State<AppState>, AuthUser(u): AuthUser, Json
     .await?;
     absorb::mark_run(&st, c.id, "photos", kept, None).await?;
     Ok(Json(json!({ "checked": b.photos.len(), "matched": matched, "kept": kept })))
+}
+
+/// Falha do serviço de rostos vira uma mensagem clara (503), não "erro interno".
+fn face_unavailable(e: anyhow::Error) -> AppError {
+    tracing::warn!(error = %e, "reconhecimento de rosto falhou");
+    AppError::Unavailable(format!("o reconhecimento de rosto não respondeu: {}", e.to_string().chars().take(200).collect::<String>()))
 }
 
 #[cfg(test)]
