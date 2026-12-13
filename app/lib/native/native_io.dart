@@ -325,23 +325,33 @@ class LiveAudio {
       }).asBroadcastStream();
 
   /// Liga o microfone; true se o cancelamento de eco ficou ligado.
-  Future<bool> start() async => await _m.invokeMethod<bool>('start') ?? false;
+  /// Sem [echoCancel] grava a voz crua (amostras de treino).
+  Future<bool> start({bool echoCancel = true}) async =>
+      await _m.invokeMethod<bool>('start', {'echoCancel': echoCancel}) ??
+      false;
 
-  /// Fecha o turno e devolve o que a pessoa disse, com o áudio dela (WAV) quando
-  /// houve fala; já volta a ouvir.
-  Future<Heard> next() async {
+  /// Fecha o turno: devolve o áudio dele em WAV 16 kHz (para o Whisper) e o WAV
+  /// na taxa do microfone (amostra de voz para o treino). Já volta a ouvir.
+  Future<LiveTurn> next() async {
     final r = (await _m.invokeMethod<Map>('next'))?.cast<String, dynamic>();
+    final pcm = r?['pcm'] as Uint8List? ?? Uint8List(0);
     final path = r?['path'] as String?;
-    Uint8List? audio;
+    Uint8List? record;
     if (path != null && path.isNotEmpty) {
       final f = File(path);
       if (f.existsSync()) {
-        audio = await f.readAsBytes();
+        record = await f.readAsBytes();
         await f.delete();
       }
     }
-    return Heard(r?['text'] as String? ?? '', audio);
+    return LiveTurn(wavFromPcm16(pcm, (r?['rate'] as int?) ?? 16000), record);
   }
+
+  /// O turno até agora, em WAV 16 kHz, sem fechar (para mostrar o parcial).
+  Future<Uint8List> snapshot() async => wavFromPcm16(
+    await _m.invokeMethod<Uint8List>('snapshot') ?? Uint8List(0),
+    16000,
+  );
 
   /// Põe um WAV na fila de fala; volta quando ele termina (false se interrompido).
   Future<bool> play(Uint8List wav) async {

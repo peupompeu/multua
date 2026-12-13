@@ -100,7 +100,6 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
   int _measured = -1;
 
   int _gen = 0;
-  DateTime _lastChange = DateTime.now();
   DateTime _turnEnded = DateTime.now();
   StreamSubscription<SpeechEvent>? _sub;
   Timer? _tick;
@@ -165,55 +164,98 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
 
   // Ouvir ----------------------------------------------------------------------
 
+  // A transcrição é do Whisper (no Mac). Quem decide começo e fim da fala é o
+  // nível do microfone: acima do ruído da sala = falando.
+  double _noise = 0.2;
+  DateTime? _voiceStart;
+  DateTime _lastVoice = DateTime.now();
+  DateTime _lastSnap = DateTime.now();
+  bool _snapBusy = false;
+  int _turnId = 0;
+
   void _onEvent(SpeechEvent e) {
-    switch (e) {
-      case SpeechLevel(:final value):
-        _set(() => _level = value);
-      case SpeechError():
-        break; // o reconhecimento recomeça sozinho
-      case SpeechPartial(:final text):
-        if (text.trim().isEmpty || text == _heard) return;
-        // Sem cancelamento de eco, o que se ouve enquanto o clone fala é ele mesmo.
-        if (!_echoCancel && _phase == _Phase.speaking) return;
-        _lastChange = DateTime.now();
-        _set(() => _heard = text);
-        // Falou por cima: o clone cala e escuta.
-        final words = text.trim().split(RegExp(r'\s+')).length;
-        if ((_phase == _Phase.speaking || _phase == _Phase.thinking) &&
-            words >= 2) {
-          _interrupt();
-        }
+    if (e is! SpeechLevel) return;
+    final v = e.value;
+    final now = DateTime.now();
+    final loud = v > (_noise + 0.15).clamp(0.3, 0.8);
+    if (!loud) {
+      _noise = _noise * 0.97 + v * 0.03;
+    } else if (_echoCancel || _phase != _Phase.speaking) {
+      // Sem cancelamento de eco, o que se ouve enquanto o clone fala é ele mesmo.
+      _lastVoice = now;
+      _voiceStart ??= now;
+    }
+    _set(() => _level = v);
+    // Falou por cima (0,35 s seguidos de voz): o clone cala e escuta.
+    final start = _voiceStart;
+    if (_echoCancel &&
+        start != null &&
+        (_phase == _Phase.speaking || _phase == _Phase.thinking) &&
+        now.difference(start) > const Duration(milliseconds: 350) &&
+        now.difference(_lastVoice) < const Duration(milliseconds: 150)) {
+      _interrupt();
     }
   }
 
-  /// Fim de fala: 0,9 s sem mudança no que está sendo reconhecido.
   void _check() {
-    if (_phase != _Phase.listening || _heard.trim().isEmpty) return;
-    if (DateTime.now().difference(_lastChange) <
-        const Duration(milliseconds: 900)) {
+    final start = _voiceStart;
+    if (_phase != _Phase.listening || start == null) return;
+    final now = DateTime.now();
+    final quiet = now.difference(_lastVoice);
+    // Fim de fala: 0,7 s de silêncio depois de pelo menos 0,25 s de voz.
+    if (quiet > const Duration(milliseconds: 700)) {
+      if (_lastVoice.difference(start) >= const Duration(milliseconds: 250)) {
+        _endTurn();
+      } else {
+        _voiceStart = null; // um estalo, não uma fala
+      }
       return;
     }
-    _endTurn();
+    if (now.difference(start) > const Duration(seconds: 60)) {
+      _endTurn();
+      return;
+    }
+    // Parcial: o Whisper transcreve o que já foi dito, a cada ~1 s.
+    if (!_snapBusy &&
+        now.difference(_lastSnap) > const Duration(milliseconds: 1000)) {
+      _snapBusy = true;
+      _lastSnap = now;
+      final id = _turnId;
+      _audio
+          .snapshot()
+          .then(widget.api.transcribe)
+          .then((t) {
+            if (id == _turnId && _phase == _Phase.listening && t.isNotEmpty) {
+              _set(() => _heard = t);
+            }
+          })
+          .catchError((_) {})
+          .whenComplete(() => _snapBusy = false);
+    }
   }
 
   Future<void> _endTurn() async {
     final partial = _heard;
+    _turnId++;
+    _voiceStart = null;
     _set(() {
-      _heard = '';
       _phase = _Phase.thinking;
       _caption = '';
     });
-    final heard = await _audio.next();
-    final said = heard.text.trim();
-    final text = said.isNotEmpty ? said : partial.trim();
-    // Sua fala vira amostra de voz e de fala para o clone (sem segurar a ligação).
-    if (text.isNotEmpty) {
-      unawaited(widget.api.liveTurn(text, heard.audio).catchError((_) {}));
+    final turn = await _audio.next();
+    var text = '';
+    try {
+      text = (await widget.api.transcribe(turn.speech)).trim();
+    } catch (_) {
+      text = partial.trim();
     }
+    _set(() => _heard = '');
     if (text.isEmpty) {
       _set(() => _phase = _Phase.listening);
       return;
     }
+    // Sua fala vira amostra de voz e de fala para o clone (sem segurar a ligação).
+    unawaited(widget.api.liveTurn(text, turn.record).catchError((_) {}));
     _history.add((role: 'user', content: text));
     _turnEnded = DateTime.now();
     _respond(++_gen, text);
@@ -289,6 +331,8 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
       if (gen == _gen) {
         await _audio.next();
         _heard = '';
+        _voiceStart = null;
+        _turnId++;
       }
       if (gen == _gen && _phase != _Phase.listening) {
         _set(() {

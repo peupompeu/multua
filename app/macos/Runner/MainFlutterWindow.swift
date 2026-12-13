@@ -236,7 +236,10 @@ final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDel
 
 /// Conversa ao vivo com o clone: microfone sempre aberto (com cancelamento de eco,
 /// para o clone não ouvir a própria voz) e a fala tocada pelo mesmo motor de áudio.
-/// O reconhecimento roda no Mac e recomeça a cada vez que a pessoa termina de falar.
+/// Quem transcreve é o Whisper, no serviço de inferência do Mac: aqui o áudio de
+/// cada turno é guardado em 16 kHz (para o Whisper) e num WAV na taxa do microfone
+/// (amostra de voz para o treino). O nível do som vai para o app decidir quando a
+/// pessoa começou e terminou de falar.
 final class LiveBridge: NSObject, FlutterStreamHandler {
   private let methods: FlutterMethodChannel
   private let events: FlutterEventChannel
@@ -245,21 +248,17 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
   private let playFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
+  private let whisperFormat = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
   private var attached = false
   private var running = false
   private var echoCancel = false
-  /// O que a pessoa fala em cada turno vai para um WAV (só o microfone dela, com o
-  /// eco do clone já tirado), que vira amostra de voz para o treino.
   private var monoFormat: AVAudioFormat?
-  private var turnFile: AVAudioFile?
-  private var turnURL: URL?
+  private var toWhisper: AVAudioConverter?
 
   private let lock = NSLock()
-  private var recognizer: SFSpeechRecognizer?
-  private var request: SFSpeechAudioBufferRecognitionRequest?
-  private var task: SFSpeechRecognitionTask?
-  private var text = ""
-  private var turn = 0
+  private var turnFile: AVAudioFile?
+  private var turnURL: URL?
+  private var samples16k: [Float] = []
 
   private var waiting: [Int: FlutterResult] = [:]
   private var nextPlay = 0
@@ -293,12 +292,17 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     switch call.method {
     case "start":
       do {
-        result(try start())
+        result(try start(echoCancel: (args["echoCancel"] as? Bool) ?? true))
       } catch {
         result(FlutterError(code: "live", message: error.localizedDescription, details: nil))
       }
     case "next":
       result(newTurn())
+    case "snapshot":
+      lock.lock()
+      let pcm = Self.pcm16(samples16k)
+      lock.unlock()
+      result(FlutterStandardTypedData(bytes: pcm))
     case "play":
       play(args["path"] as? String ?? "", result: result)
     case "playPcm":
@@ -316,14 +320,17 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
   }
 
   /// Liga o microfone. Devolve true se o cancelamento de eco ficou ligado.
-  private func start() throws -> Bool {
+  private func start(echoCancel wanted: Bool) throws -> Bool {
     if running { return echoCancel }
-    guard let rec = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR")), rec.isAvailable else {
-      throw NSError(domain: "multua", code: 1, userInfo: [
-        NSLocalizedDescriptionKey: "o reconhecimento de fala em português não está disponível neste Mac",
-      ])
+    // Gravação de treino (leitura, conversa inicial): sem processamento de voz,
+    // para a amostra sair como a voz é, sem o filtro do macOS.
+    if !wanted {
+      try startEngine(voiceProcessing: false)
+      echoCancel = false
+      running = true
+      _ = newTurn()
+      return false
     }
-    recognizer = rec
     // Cancelamento de eco: o que sai pelo alto-falante (a voz do clone) é tirado
     // do microfone, e a pessoa pode interromper falando por cima. Em alguns
     // aparelhos (fone Bluetooth, entrada e saída com taxas diferentes) o macOS
@@ -360,33 +367,61 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
       ])
     }
     input.removeTap(onBus: 0)
-    // Com o cancelamento de eco o microfone chega em 9 canais iguais, e o
-    // reconhecimento de fala ignora buffer multicanal: manda só o canal 0, mono.
+    // Com o cancelamento de eco o microfone chega em 9 canais iguais: fica só o 0.
     let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1)!
     monoFormat = mono
+    toWhisper = AVAudioConverter(from: mono, to: whisperFormat)
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
       guard let self, let src = buffer.floatChannelData?[0],
             let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength) else { return }
       one.frameLength = buffer.frameLength
       one.floatChannelData![0].update(from: src, count: Int(buffer.frameLength))
+      let small = self.resample(one)
       self.lock.lock()
-      let req = self.request
       let file = self.turnFile
-      self.lock.unlock()
-      req?.append(one)
-      try? file?.write(from: one)
-      if let ch = one.floatChannelData?[0] {
-        let n = Int(one.frameLength)
-        var sum: Float = 0
-        for i in 0..<n { sum += ch[i] * ch[i] }
-        let rms = sqrt(sum / Float(max(n, 1)))
-        let db = 20 * log10(max(rms, 0.000_01))
-        self.send(["type": "level", "value": Double(min(max((db + 50) / 50, 0), 1))])
+      if let small, let ch = small.floatChannelData?[0], self.samples16k.count < 16000 * 90 {
+        self.samples16k.append(contentsOf: UnsafeBufferPointer(start: ch, count: Int(small.frameLength)))
       }
+      self.lock.unlock()
+      try? file?.write(from: one)
+      let n = Int(one.frameLength)
+      var sum: Float = 0
+      for i in 0..<n { sum += src[i] * src[i] }
+      let rms = sqrt(sum / Float(max(n, 1)))
+      let db = 20 * log10(max(rms, 0.000_01))
+      self.send(["type": "level", "value": Double(min(max((db + 50) / 50, 0), 1))])
     }
     engine.prepare()
     try engine.start()
     player.play()
+  }
+
+  private func resample(_ src: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    guard let conv = toWhisper else { return nil }
+    let ratio = whisperFormat.sampleRate / src.format.sampleRate
+    guard let out = AVAudioPCMBuffer(pcmFormat: whisperFormat, frameCapacity: AVAudioFrameCount(Double(src.frameLength) * ratio) + 64)
+    else { return nil }
+    var given = false
+    var err: NSError?
+    conv.convert(to: out, error: &err) { _, status in
+      if given {
+        status.pointee = .noDataNow
+        return nil
+      }
+      given = true
+      status.pointee = .haveData
+      return src
+    }
+    return err == nil ? out : nil
+  }
+
+  private static func pcm16(_ s: [Float]) -> Data {
+    var d = Data(capacity: s.count * 2)
+    for x in s {
+      var v = Int16(max(-1, min(1, x)) * 32767).littleEndian
+      withUnsafeBytes(of: &v) { d.append(contentsOf: $0) }
+    }
+    return d
   }
 
   private func resetEngine() {
@@ -396,25 +431,14 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     engine.reset()
   }
 
-  /// Fecha o turno atual (devolve o que a pessoa disse) e já começa a ouvir o próximo.
+  /// Fecha o turno: devolve o áudio dele em 16 kHz (PCM 16 bits, para o Whisper)
+  /// e o caminho do WAV na taxa do microfone (amostra de voz). Já começa o próximo.
   private func newTurn() -> [String: Any] {
     lock.lock()
-    let said = text
-    request?.endAudio()
-    task?.cancel()
-    text = ""
-    turn += 1
-    let current = turn
-    // Fecha o WAV do turno; só fica com ele se a pessoa disse algo.
-    var saved = ""
-    if let url = turnURL {
-      turnFile = nil
-      if said.trimmingCharacters(in: .whitespaces).isEmpty {
-        try? FileManager.default.removeItem(at: url)
-      } else {
-        saved = url.path
-      }
-    }
+    let pcm = Self.pcm16(samples16k)
+    samples16k.removeAll(keepingCapacity: true)
+    turnFile = nil
+    let saved = turnURL?.path ?? ""
     turnURL = nil
     if running, let mono = monoFormat {
       let url = FileManager.default.temporaryDirectory
@@ -433,37 +457,8 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
       )
       turnURL = turnFile == nil ? nil : url
     }
-    let out: [String: Any] = ["text": said, "path": saved]
-    guard running, let rec = recognizer else {
-      request = nil
-      task = nil
-      lock.unlock()
-      return out
-    }
-    let req = SFSpeechAudioBufferRecognitionRequest()
-    req.shouldReportPartialResults = true
-    if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-    request = req
     lock.unlock()
-    task = rec.recognitionTask(with: req) { [weak self] res, err in
-      guard let self else { return }
-      self.lock.lock()
-      let stale = current != self.turn
-      if !stale, let res { self.text = res.bestTranscription.formattedString }
-      let t = self.text
-      self.lock.unlock()
-      if stale { return }
-      if let res {
-        self.send(["type": res.isFinal ? "final" : "partial", "text": t])
-      }
-      // O reconhecimento encerra sozinho depois de um tempo em silêncio: recomeça.
-      if (err != nil || res?.isFinal == true) && t.isEmpty && self.running {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-          if current == self.turn { _ = self.newTurn() }
-        }
-      }
-    }
-    return out
+    return ["pcm": FlutterStandardTypedData(bytes: pcm), "rate": 16000, "path": saved]
   }
 
   private func play(_ path: String, result: @escaping FlutterResult) {
@@ -561,16 +556,12 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     engine.inputNode.removeTap(onBus: 0)
     if engine.isRunning { engine.stop() }
     lock.lock()
-    request?.endAudio()
-    task?.cancel()
-    request = nil
-    task = nil
-    text = ""
-    turn += 1
     turnFile = nil
     if let url = turnURL { try? FileManager.default.removeItem(at: url) }
     turnURL = nil
+    samples16k.removeAll()
     lock.unlock()
     try? engine.inputNode.setVoiceProcessingEnabled(false)
   }
+
 }

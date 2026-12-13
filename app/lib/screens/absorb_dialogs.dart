@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../models.dart';
 import '../native/native.dart';
+import '../native/whisper_ears.dart';
 import '../theme.dart';
 import '../widgets/ui.dart';
 
@@ -96,7 +97,7 @@ class ReadingDialog extends StatefulWidget {
 
 class _ReadingDialogState extends State<ReadingDialog> {
   final _rec = VoiceRecorder();
-  final _speech = Speech();
+  late final _speech = WhisperEars(widget.api);
 
   /// Frases ainda por gravar, na ordem; pular manda a atual para o fim.
   late final List<int> _queue = [
@@ -123,7 +124,7 @@ class _ReadingDialogState extends State<ReadingDialog> {
     _watch?.cancel();
     _levels?.cancel();
     _events?.cancel();
-    if (_recording && _native == true) _speech.stopListening();
+    _speech.dispose();
     _rec.dispose();
     super.dispose();
   }
@@ -132,7 +133,7 @@ class _ReadingDialogState extends State<ReadingDialog> {
     if (_recording) return _stop();
     setState(() => _note = 'Ligando o microfone…');
     try {
-      _native ??= Speech.available && await _speech.authorize();
+      _native ??= WhisperEars.available;
       if (_native!) {
         _events ??= _speech.events.listen(_onSpeech);
         await _speech.listen();

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import marking
+from .clean import engine as voice_clean_engine
 from .live import LiveVoice
 from .backends import decode_audio, decode_image, load_backend
 
@@ -126,7 +127,8 @@ def b64(data: bytes) -> str:
 @app.get("/health")
 def health() -> dict:
     return {"ok": True, "backend": backend.name, "modalities": backend.capabilities(), "warm": WARM,
-            "live": {"engine": live.engine, "model": live.model_id if live.engine == "mlx" else None}}
+            "live": {"engine": live.engine, "model": live.model_id if live.engine == "mlx" else None,
+                     "clean": voice_clean_engine()}}
 
 
 class RefClip(BaseModel):

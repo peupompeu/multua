@@ -31,7 +31,10 @@ models = [
   "kokoro>=0.9",
 ]
 # Voz clonada ao vivo no Mac (Apple Silicon): Qwen3-TTS em MLX.
-mac = ["mlx-audio; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+mac = ["mlx-audio; sys_platform == 'darwin' and platform_machine == 'arm64'", "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+# Limpa o chiado das referências de voz (o modelo copia o ruído). DeepFilterNet
+# é melhor para fala; noisereduce é o leve.
+clean = ["deepfilternet", "noisereduce"]
 dev = ["pytest>=8", "httpx>=0.27"]
 
 [build-system]

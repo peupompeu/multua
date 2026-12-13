@@ -8,6 +8,7 @@ import '../local_llm.dart';
 import '../runtime/types.dart';
 import '../models.dart';
 import '../native/native.dart';
+import '../native/whisper_ears.dart';
 import '../theme.dart';
 import '../widgets/line_field.dart';
 import '../widgets/presence.dart';
@@ -39,6 +40,7 @@ class VoiceOnboardingScreen extends StatefulWidget {
 
 class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
   final _speech = Speech();
+  late final _ears = WhisperEars(widget.api);
   final _recorder = VoiceRecorder();
   late final _name = TextEditingController(text: widget.user.name);
   final _typed = TextEditingController();
@@ -70,7 +72,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     _sub?.cancel();
     _levelSub?.cancel();
     _speech.stopSpeaking();
-    _speech.stopListening();
+    _ears.dispose();
     _recorder.dispose();
     _name.dispose();
     _typed.dispose();
@@ -93,14 +95,15 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
       if (voice) {
         // Uma autorização só: microfone e reconhecimento de fala agora, fotos
         // junto, para nada pedir permissão de novo no meio do uso.
-        _nativeStt = await _speech.authorize();
+        // Transcrição pelo Whisper no próprio Mac.
+        _nativeStt = WhisperEars.available;
         unawaited(requestPhotos().catchError((_) => false));
         if (!_nativeStt && !await _recorder.allowed) {
           throw NativeUnavailable(
             'o Multua não tem permissão para usar o microfone; ative em Ajustes do Sistema, Privacidade e Segurança, Microfone',
           );
         }
-        _sub = _speech.events.listen(_onSpeech);
+        _sub = _ears.events.listen(_onSpeech);
       }
       final r = await widget.api.interviewStart(
         displayName: _name.text.trim(),
@@ -152,7 +155,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     _lastSound = DateTime.now();
     _startedListening = DateTime.now();
     if (_nativeStt) {
-      await _speech.listen();
+      await _ears.listen();
     } else {
       await _recorder.start();
       _levelSub = _recorder.levels().listen((v) {
@@ -206,7 +209,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     Uint8List? audio;
     if (typed == null && _voice) {
       if (_nativeStt) {
-        final h = await _speech.stopListening();
+        final h = await _ears.stopListening();
         transcript = h.text.trim().isEmpty ? _partial : h.text;
         audio = h.audio;
       } else {
@@ -251,7 +254,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     await _speech.stopSpeaking();
     if (_stage == _Stage.listening && _voice) {
       if (_nativeStt) {
-        await _speech.stopListening();
+        await _ears.stopListening();
       } else {
         await _recorder.stop();
       }
@@ -271,7 +274,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     await _speech.stopSpeaking();
     if (_stage == _Stage.listening) {
       if (_nativeStt) {
-        await _speech.stopListening();
+        await _ears.stopListening();
       } else {
         await _recorder.stop();
       }

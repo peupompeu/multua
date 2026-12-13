@@ -136,6 +136,20 @@ def _still_video(face: Image.Image, audio: Audio) -> bytes:
         return (p / "out.mp4").read_bytes()
 
 
+def _mlx_whisper() -> bool:
+    import platform
+
+    if os.environ.get("STT_ENGINE", "auto") == "faster-whisper":
+        return False
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        return False
+    try:
+        import mlx_whisper  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _device() -> str:
     try:
         import torch
@@ -160,6 +174,7 @@ class ModelsBackend:
         self._flux = None
         self._whisper = None
         self._kokoro = None
+        self._stt_lock = threading.Lock()
         self.tts_model = os.environ.get("TTS_MODEL", "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
         self.image_model = os.environ.get("IMAGE_MODEL", "black-forest-labs/FLUX.2-klein-4B")
         self.whisper_model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
@@ -229,7 +244,29 @@ class ModelsBackend:
                 self._flux = pipe
         return self._flux
 
+    def _transcribe_mlx(self, audio: Audio, language: str | None) -> str:
+        # No Mac com Apple Silicon: Whisper large-v3-turbo em MLX, rápido o bastante
+        # para a ligação (frases de poucos segundos em fração de segundo).
+        import mlx_whisper
+
+        samples = audio.samples.astype(np.float32)
+        if audio.sr != 16000:
+            idx = np.linspace(0, len(samples) - 1, int(len(samples) * 16000 / audio.sr))
+            samples = np.interp(idx, np.arange(len(samples)), samples).astype(np.float32)
+        with self._stt_lock:
+            r = mlx_whisper.transcribe(
+                samples,
+                path_or_hf_repo=os.environ.get("MLX_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo"),
+                language=language,
+                condition_on_previous_text=False,
+            )
+        return " ".join(seg["text"].strip() for seg in r.get("segments", [])).strip() or r.get("text", "").strip()
+
     def _load_whisper(self):
+        if _mlx_whisper():
+            # Aquece o MLX: a primeira chamada baixa e carrega o modelo.
+            self._transcribe_mlx(Audio(np.zeros(16000, dtype=np.float32), 16000), "pt")
+            return None
         with self._lock:
             if self._whisper is None:
                 from faster_whisper import WhisperModel
@@ -284,6 +321,8 @@ class ModelsBackend:
         return out
 
     def transcribe(self, audio: Audio, language: str | None) -> str:
+        if _mlx_whisper():
+            return self._transcribe_mlx(audio, language)
         model = self._load_whisper()
         if audio.sr != 16000:
             idx = np.linspace(0, len(audio.samples) - 1, int(len(audio.samples) * 16000 / audio.sr))
