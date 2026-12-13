@@ -58,6 +58,24 @@ pub fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
+/// Código numérico de 6 dígitos para recuperação de senha, sorteado sem viés pelo gerador do SO.
+pub fn new_reset_code() -> String {
+    use argon2::password_hash::rand_core::RngCore;
+    // Maior múltiplo de 1.000.000 que cabe em u32: descarta o resto para não favorecer dígitos.
+    const LIMIT: u32 = u32::MAX - (u32::MAX % 1_000_000);
+    loop {
+        let n = OsRng.next_u32();
+        if n < LIMIT {
+            return format!("{:06}", n % 1_000_000);
+        }
+    }
+}
+
+/// Hash do código ligado ao usuário: o mesmo código de outra pessoa não confere.
+pub fn hash_reset_code(user_id: Uuid, code: &str) -> String {
+    hash_token(&format!("{user_id}:{code}"))
+}
+
 pub fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
@@ -165,6 +183,18 @@ mod tests {
         let h = hash_password("segredo-forte").unwrap();
         assert!(verify_password("segredo-forte", &h));
         assert!(!verify_password("outra", &h));
+    }
+
+    #[test]
+    fn reset_codes_are_six_digits_and_bound_to_user() {
+        for _ in 0..200 {
+            let c = new_reset_code();
+            assert_eq!(c.len(), 6);
+            assert!(c.chars().all(|ch| ch.is_ascii_digit()));
+        }
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        assert_ne!(hash_reset_code(a, "123456"), hash_reset_code(b, "123456"));
+        assert_eq!(hash_reset_code(a, "123456"), hash_reset_code(a, "123456"));
     }
 
     #[test]

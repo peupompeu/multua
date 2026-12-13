@@ -4,6 +4,7 @@ import '../api.dart';
 import '../theme.dart';
 import '../widgets/line_field.dart';
 import '../widgets/where_picker.dart';
+import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -57,6 +58,18 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _forgot() async {
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordScreen(
+          api: widget.api,
+          initialEmail: _email.text.trim(),
+        ),
+      ),
+    );
+    if (ok == true) widget.onLoggedIn();
   }
 
   @override
@@ -148,6 +161,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       onPressed: _busy ? null : _submit,
                       child: Text(_signup ? 'Criar conta' : 'Entrar'),
                     ),
+                    if (!_signup)
+                      TextButton(
+                        onPressed: _busy ? null : _forgot,
+                        child: const Text('Esqueci minha senha'),
+                      ),
                     TextButton(
                       onPressed: () => setState(() => _signup = !_signup),
                       child: Text(

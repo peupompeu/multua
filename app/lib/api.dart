@@ -141,6 +141,18 @@ class Api {
   Future<User> login(String email, String password) =>
       _auth('/auth/login', {'email': email, 'password': password});
 
+  /// Pede o código de recuperação por email. Responde igual exista a conta ou não.
+  Future<void> forgotPassword(String email) =>
+      _send('POST', '/auth/password/forgot', {'email': email});
+
+  /// Troca a senha com o código do email e já entra (as outras sessões caem).
+  Future<User> resetPassword(String email, String code, String password) =>
+      _auth('/auth/password/reset', {
+        'email': email,
+        'code': code,
+        'password': password,
+      });
+
   Future<User> _auth(String path, Map<String, String> body) async {
     final r = await _send('POST', path, body);
     await _prefs.setString(_tokenKey, r['token']);

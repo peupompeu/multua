@@ -5,6 +5,8 @@
 #   brew install --cask google-cloud-sdk && brew install terraform
 #   gcloud auth login && gcloud auth application-default login
 #   export NEON_API_KEY=...            # console.neon.tech > Settings > API keys
+#   export RESEND_API_KEY=re_...       # opcional: resend.com > API Keys (recuperação de senha)
+#   export EMAIL_FROM="Multua <conta@seudominio.com>"   # remetente num domínio verificado no Resend
 #
 # Uso:
 #   deploy/cloud.sh                    # projeto "multua", ambiente "dev"
@@ -64,6 +66,7 @@ TFVARS=(
   -var "gpu_region=$GPU_REGION"
   -var "admin_email=$ADMIN_EMAIL"
 )
+[ -n "${EMAIL_FROM:-}" ] && TFVARS+=(-var "email_from=$EMAIL_FROM")
 # Variáveis extras do ambiente (ex.: neon_org_id, llm_gpu) num arquivo opcional.
 [ -f "$ENVIRONMENT.tfvars" ] && TFVARS+=(-var-file "$ENVIRONMENT.tfvars")
 
@@ -73,7 +76,20 @@ terraform apply -input=false -auto-approve "${TFVARS[@]}" \
   -target=google_artifact_registry_repository.images \
   -target=google_artifact_registry_repository.gpu_images \
   -target=google_cloud_run_v2_job.prefetch \
-  -target=google_project_iam_member.build
+  -target=google_project_iam_member.build \
+  -target='google_secret_manager_secret_version.provider_placeholder["resend-api-key"]'
+
+# A chave do Resend vai do seu Mac direto para o Secret Manager (nunca para o Terraform nem
+# para o git). Só grava uma versão nova quando ela muda.
+if [ -n "${RESEND_API_KEY:-}" ]; then
+  RESEND_SECRET="${NAME}-resend-api-key"
+  current="$(gcloud secrets versions access latest --secret="$RESEND_SECRET" 2>/dev/null || true)"
+  if [ "$current" != "$RESEND_API_KEY" ]; then
+    printf '%s' "$RESEND_API_KEY" | gcloud secrets versions add "$RESEND_SECRET" --data-file=- >/dev/null
+    echo "chave do Resend gravada em $RESEND_SECRET"
+  fi
+  unset current
+fi
 
 PREFETCH_EXEC=""
 if [ "$ENABLE_GPU" = "true" ]; then

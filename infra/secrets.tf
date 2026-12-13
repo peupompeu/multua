@@ -95,6 +95,9 @@ locals {
     "microsoft-client-secret",
     "whatsapp-app-secret",
     "whatsapp-verify-token",
+    # Email transacional (recuperação de senha). Sem uma chave "re_..." real, o envio fica
+    # desligado. deploy/cloud.sh grava aqui o RESEND_API_KEY do seu Mac, se estiver definido.
+    "resend-api-key",
   ])
 }
 

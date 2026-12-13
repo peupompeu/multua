@@ -9,6 +9,7 @@ mod crypto;
 mod error;
 mod integrations;
 mod llm;
+mod mail;
 mod media;
 mod persona;
 mod routes;
@@ -34,6 +35,7 @@ pub struct AppState {
     pub vault: Vault,
     pub http: reqwest::Client,
     pub inference: Option<media::Inference>,
+    pub mailer: Option<mail::Mailer>,
     pub config: Arc<Config>,
 }
 
@@ -62,10 +64,14 @@ async fn main() -> anyhow::Result<()> {
         vault: Vault::new(config.token_encryption_key.as_deref())?,
         http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?,
         inference: media::Inference::from_config(&config),
+        mailer: mail::Mailer::from_config(&config),
         config: config.clone(),
     };
 
     tracing::info!(llm = %state.llm.describe(), "modelo de texto");
+    if state.mailer.is_none() {
+        tracing::warn!("RESEND_API_KEY ausente: recuperação de senha por email desativada");
+    }
     tokio::spawn(absorb::retrain_loop(state.clone()));
     if state.vault.is_configured() {
         tokio::spawn(connectors::worker::run(state.clone()));

@@ -23,6 +23,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/signup", post(accounts::signup))
         .route("/auth/login", post(accounts::login))
         .route("/auth/logout", post(accounts::logout))
+        .route("/auth/password/forgot", post(accounts::forgot_password))
+        .route("/auth/password/reset", post(accounts::reset_password))
         .route("/me", get(accounts::me))
         .route("/me/identity-verification", post(consent::request_verification))
         // Clone do usuário
