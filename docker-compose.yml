@@ -12,7 +12,7 @@ services:
     image: ollama/ollama
     ports: ["11434:11434"]
     volumes: [ollama:/root/.ollama]
-    # Baixe o modelo uma vez: docker compose exec ollama ollama pull qwen3.6:35b-a3b
+    # Baixe o modelo uma vez: docker compose exec ollama ollama pull qwen3.5:9b
   inference:
     build:
       context: ./inference

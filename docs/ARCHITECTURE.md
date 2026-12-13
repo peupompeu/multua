@@ -3,7 +3,7 @@
 ## Visão geral
 
 ```
- App macOS (Flutter) ──┐                        ┌── LLM: vLLM com Qwen 3.6 (GPU) ou Claude (opcional)
+ App macOS (Flutter) ──┐                        ┌── LLM: vLLM com Qwen4 (GPU)   ou Claude (opcional)
    └─ modo local: Ollama/MLX no Mac             ├── Inferência (GPU): Qwen3-TTS, FLUX.2 klein, MuseTalk, Whisper
                        ├── HTTPS ──> API Rust ──┼── Postgres (Cloud SQL)
  Backoffice (React) ───┘     (Cloud Run)        └── Canais: Slack e WhatsApp (webhook), Gmail, Google Chat,
@@ -24,7 +24,7 @@
 | Tema | Decisão | Por quê |
 |---|---|---|
 | Backend | Rust (Axum + SQLx) | Pedido do Pedro. SQLx com consultas em runtime, migrações embutidas no binário. |
-| LLM | Open source por padrão: Qwen 3.6 35B-A3B (Apache 2.0) via API compatível com OpenAI (vLLM na GPU, Ollama/MLX no Mac). Claude Opus 5.5 opcional com `LLM_PROVIDER=claude` | Decisão do Pedro: o máximo possível com modelos abertos na nossa infra e no Mac. O mesmo código fala com vLLM, Ollama e LM Studio (`api/src/llm.rs`). |
+| LLM | Open source por padrão: Qwen4 35B-A3B FP8 (Apache 2.0, dez/2026) no vLLM da GPU; no Mac, Qwen 3.5 9B (~7 GB, cabe em 24 GB de RAM) via Ollama/MLX. API compatível com OpenAI. Claude Opus 5.5 opcional com `LLM_PROVIDER=claude` | Decisão do Pedro: o máximo possível com modelos abertos na nossa infra e no Mac. O mesmo código fala com vLLM, Ollama e LM Studio (`api/src/llm.rs`). |
 | Voz | Qwen3-TTS 12Hz 1.7B Base (Apache 2.0) | Clona a voz com poucos segundos de amostra e fala português. |
 | Imagem | FLUX.2 klein 4B (Apache 2.0) | Aceita foto de referência e cabe numa L4. A versão 9B e o FLUX.1 dev têm licença não comercial. |
 | Vídeo | MuseTalk 1.5 (MIT) para sincronia labial sobre a foto, com a voz do Qwen3-TTS | Roda em tempo real numa GPU. Sem GPU, sai a foto parada com a voz. |

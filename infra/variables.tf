@@ -100,18 +100,19 @@ variable "gpu_region" {
 variable "llm_hf_model" {
   description = "Modelo servido pelo vLLM"
   type        = string
-  default     = "Qwen/Qwen3.6-35B-A3B-FP8"
+  default     = "Qwen/Qwen4-35B-A3B-FP8"
 }
 
 variable "llm_gpu" {
-  description = "GPU do vLLM. O Qwen 3.6 35B-A3B em FP8 precisa de ~40 GB: RTX PRO 6000 (96 GB)."
+  description = "GPU do vLLM. O Qwen4 35B-A3B em FP8 usa ~40 GB de pesos na GPU (mais o cache): RTX PRO 6000 (96 GB)."
   type        = string
   default     = "nvidia-rtx-pro-6000"
 }
 
 variable "llm_image" {
-  type    = string
-  default = "vllm/vllm-openai:latest"
+  description = "Imagem do vLLM. O Qwen4 pede vLLM 0.36+ (ainda em nightly); a imagem qwen4 já traz o suporte."
+  type        = string
+  default     = "vllm/vllm-openai:qwen4"
 }
 
 variable "llm_base_url" {

@@ -1,4 +1,4 @@
-//! Modelo de texto plugável. Padrão: modelo aberto (Qwen 3.6) servido por qualquer
+//! Modelo de texto plugável. Padrão: modelo aberto (Qwen4 no servidor, Qwen 3.5 9B no Mac) servido por qualquer
 //! servidor compatível com a API da OpenAI (vLLM na nossa GPU, MLX ou Ollama no Mac).
 //! Claude fica como opção (`LLM_PROVIDER=claude`).
 

@@ -2,7 +2,7 @@
 
 Plataforma para cada pessoa criar o seu clone digital: um agente que conversa no estilo dela e, com consentimento e identidade verificada, fala com a voz dela e gera imagens e vídeos dela. O clone se conecta aos canais da pessoa (WhatsApp, Gmail, Google Chat, Teams, Slack, Google Meet) e prepara respostas para ela aprovar.
 
-Modelos open source por padrão (Qwen 3.6, Qwen3-TTS, FLUX.2 klein, MuseTalk, Whisper), rodando na nossa infraestrutura ou, no caso do texto, no próprio Mac. Claude é opcional (`LLM_PROVIDER=claude`).
+Modelos open source por padrão (Qwen4 no servidor e Qwen 3.5 9B no Mac, Qwen3-TTS, FLUX.2 klein, MuseTalk, Whisper), rodando na nossa infraestrutura ou, no caso do texto, no próprio Mac. Claude é opcional (`LLM_PROVIDER=claude`).
 
 ## Monorepo
 
@@ -24,7 +24,7 @@ Pré-requisitos: Rust 1.85+, Node 22+, Flutter 3.50+, Python 3.11+, Docker.
 ```bash
 # 1. Banco, LLM (Ollama) e inferência em modo stub
 docker compose up -d
-docker compose exec ollama ollama pull qwen3.6:35b-a3b
+docker compose exec ollama ollama pull qwen3.5:9b
 
 # 2. API (porta 8787)
 cd api

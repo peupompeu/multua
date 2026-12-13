@@ -313,7 +313,7 @@ class _TodayScreenState extends State<TodayScreen> {
                     child: Text(
                       widget.local.enabled
                           ? 'Suas conversas de teste rodam no modelo instalado aqui. Nada sai do computador.'
-                          : 'Modelos open source (Qwen 3.6) na nossa infraestrutura. Dá para rodar no Mac em Ajustes.',
+                          : 'Modelos open source (Qwen4) na nossa infraestrutura. Dá para rodar no Mac em Ajustes.',
                       style: const TextStyle(color: MultuaColors.muted),
                     ),
                   ),

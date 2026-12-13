@@ -57,7 +57,7 @@ impl Config {
             claude_model: get("CLAUDE_MODEL").unwrap_or_else(|| "claude-opus-5-5".into()),
             llm_provider: get("LLM_PROVIDER").unwrap_or_else(|| "open_source".into()),
             llm_base_url: get("LLM_BASE_URL").unwrap_or_else(|| "http://localhost:11434".into()),
-            llm_model: get("LLM_MODEL").unwrap_or_else(|| "qwen3.6:35b-a3b".into()),
+            llm_model: get("LLM_MODEL").unwrap_or_else(|| "qwen3.5:9b".into()),
             llm_api_key: get("LLM_API_KEY"),
             inference_url: get("INFERENCE_URL").map(|u| u.trim_end_matches('/').to_string()),
             inference_token: get("INFERENCE_TOKEN"),

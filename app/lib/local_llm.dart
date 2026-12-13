@@ -18,7 +18,7 @@ class LocalLlm {
   static const _urlKey = 'local_llm_url';
   static const _modelKey = 'local_llm_model';
   static const defaultUrl = 'http://localhost:11434';
-  static const recommendedModel = 'qwen3.6:35b-a3b';
+  static const recommendedModel = 'qwen3.5:9b';
 
   bool get enabled => _prefs.getBool(_enabledKey) ?? false;
   set enabled(bool v) => _prefs.setBool(_enabledKey, v);

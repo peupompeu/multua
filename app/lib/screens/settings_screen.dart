@@ -90,7 +90,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 icon: Icons.cloud_outlined,
                 title: 'Nuvem do Multua',
                 detail: cloudLlm == null
-                    ? 'Qwen 3.6 na nossa GPU'
+                    ? 'Qwen4 na nossa GPU'
                     : 'Modelo: $cloudLlm',
                 onTap: () => setState(() => local.enabled = false),
               ),

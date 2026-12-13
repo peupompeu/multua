@@ -35,7 +35,7 @@ Um estado por ambiente (prefixo diferente no bucket) e um `.tfvars` por ambiente
 
 ## Modelos open source com GPU
 
-Por padrão nada com GPU é criado. Para subir o vLLM (Qwen 3.6) e o serviço de inferência:
+Por padrão nada com GPU é criado. Para subir o vLLM (Qwen4 35B-A3B) e o serviço de inferência:
 
 ```hcl
 enable_gpu      = true

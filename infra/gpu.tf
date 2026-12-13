@@ -1,6 +1,6 @@
 # Modelos open source em Cloud Run com GPU (opcional: enable_gpu = true).
 #
-# - multua-llm: vLLM servindo o Qwen 3.6 com API compatível com OpenAI.
+# - multua-llm: vLLM servindo o Qwen4 35B-A3B com API compatível com OpenAI.
 # - multua-inference: voz (Qwen3-TTS), imagem (FLUX.2 klein 4B), vídeo (MuseTalk)
 #   e transcrição (Whisper), ver inference/.
 #
@@ -40,6 +40,11 @@ resource "google_cloud_run_v2_service" "llm" {
         "--max-model-len", "65536",
         "--gpu-memory-utilization", "0.92",
         "--enable-prefix-caching",
+        "--trust-remote-code",
+        "--kv-cache-dtype", "fp8",
+        "--enable-auto-tool-choice",
+        "--tool-call-parser", "qwen4",
+        "--reasoning-parser", "qwen4",
       ]
       ports {
         container_port = 8000
@@ -47,7 +52,8 @@ resource "google_cloud_run_v2_service" "llm" {
       resources {
         limits = {
           cpu              = var.llm_gpu == "nvidia-l4" ? "8" : "20"
-          memory           = var.llm_gpu == "nvidia-l4" ? "32Gi" : "80Gi"
+          # O Qwen4 deixa a tabela de n-gramas (~20 GB em FP8) na RAM do host.
+          memory = var.llm_gpu == "nvidia-l4" ? "32Gi" : "80Gi"
           "nvidia.com/gpu" = "1"
         }
         cpu_idle          = false
