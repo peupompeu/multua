@@ -203,8 +203,13 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
       _phase = _Phase.thinking;
       _caption = '';
     });
-    final said = (await _audio.next()).trim();
+    final heard = await _audio.next();
+    final said = heard.text.trim();
     final text = said.isNotEmpty ? said : partial.trim();
+    // Sua fala vira amostra de voz e de fala para o clone (sem segurar a ligação).
+    if (text.isNotEmpty) {
+      unawaited(widget.api.liveTurn(text, heard.audio).catchError((_) {}));
+    }
     if (text.isEmpty) {
       _set(() => _phase = _Phase.listening);
       return;
@@ -279,8 +284,9 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     // Quando o último pedaço terminar de tocar, volta a ouvir.
     _chain = _chain.then((_) async {
       await _lastPlay;
-      // Sem cancelamento de eco o reconhecimento ouviu o próprio clone: descarta.
-      if (!_echoCancel && gen == _gen) {
+      // O que o microfone pegou enquanto o clone falava (eco, respiração) não é
+      // turno da pessoa: descarta e começa a ouvir do zero.
+      if (gen == _gen) {
         await _audio.next();
         _heard = '';
       }

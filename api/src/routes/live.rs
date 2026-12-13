@@ -19,8 +19,79 @@ pub struct SayBody {
     pub text: String,
 }
 
-/// Política de voz e melhor referência da pessoa: (clone, chave, áudio, transcrição).
-async fn prepare(st: &AppState, u: &crate::auth::User, text: &str) -> AppResult<(Uuid, String, Vec<u8>, Option<String>)> {
+/// Trecho de voz candidato a referência.
+pub struct Clip {
+    pub id: Uuid,
+    pub data: Vec<u8>,
+    pub transcript: Option<String>,
+    pub source: String,
+}
+
+/// Duração de um WAV PCM pelo cabeçalho (0 se não der para ler).
+pub fn wav_seconds(data: &[u8]) -> f32 {
+    if data.len() < 44 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+        return 0.0;
+    }
+    let u16_at = |i: usize| u16::from_le_bytes([data[i], data[i + 1]]) as f32;
+    let u32_at = |i: usize| u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as f32;
+    let (channels, rate, bits) = (u16_at(22), u32_at(24), u16_at(34));
+    if channels == 0.0 || rate == 0.0 || bits == 0.0 {
+        return 0.0;
+    }
+    (data.len() as f32 - 44.0) / (rate * channels * bits / 8.0)
+}
+
+/// Nota de um trecho como referência: fala espontânea (ligação, conversa) vale
+/// mais que leitura, pergunta e exclamação trazem entonação, e trechos de 2 a 8 s
+/// rendem melhor. Leitura de números e frases neutras perdem.
+pub fn clip_score(c: &Clip) -> f32 {
+    let secs = wav_seconds(&c.data);
+    let t = c.transcript.as_deref().unwrap_or("");
+    let mut s = match c.source.as_str() {
+        "calls" | "interview" => 3.0,
+        "voice_reading" => 1.0,
+        _ => 0.5,
+    };
+    if t.contains('?') || t.contains('!') {
+        s += 1.0;
+    }
+    if (2.0..=8.0).contains(&secs) {
+        s += 1.0;
+    } else if secs < 1.2 {
+        s -= 2.0;
+    }
+    if t.chars().any(|ch| ch.is_ascii_digit()) {
+        s -= 1.0;
+    }
+    if t.is_empty() {
+        s -= 1.0;
+    }
+    s
+}
+
+/// Escolhe até 3 trechos variados (somando até ~10 s) para a referência: mais que
+/// isso deixa cada frase mais lenta que a fala no MacBook Air (medido).
+pub fn pick_clips(mut clips: Vec<Clip>) -> Vec<Clip> {
+    // Estável: em empate, fica a ordem de chegada (mais novos primeiro).
+    clips.sort_by(|a, b| clip_score(b).partial_cmp(&clip_score(a)).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out = Vec::new();
+    let mut total = 0.0;
+    for c in clips {
+        let secs = wav_seconds(&c.data);
+        if secs < 0.8 || (total > 0.0 && total + secs > 10.0) {
+            continue;
+        }
+        total += secs;
+        out.push(c);
+        if out.len() == 3 || total >= 8.0 {
+            break;
+        }
+    }
+    out
+}
+
+/// Política de voz e referência da pessoa: (clone, chave da voz, trechos).
+async fn prepare(st: &AppState, u: &crate::auth::User, text: &str) -> AppResult<(Uuid, String, Vec<Clip>)> {
     if text.is_empty() || text.chars().count() > 600 {
         return Err(AppError::BadRequest("frase vazia ou longa demais".into()));
     }
@@ -41,19 +112,23 @@ async fn prepare(st: &AppState, u: &crate::auth::User, text: &str) -> AppResult<
     }) {
         return Err(AppError::PolicyBlocked(reasons));
     }
-    // Melhor referência: leitura guiada (texto exato) antes da conversa; a mais nova.
-    let reference: Option<(Uuid, Vec<u8>, Option<String>)> = sqlx::query_as(
-        "SELECT id, data, transcript FROM media_references
+    let rows: Vec<(Uuid, Vec<u8>, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, data, transcript, source FROM media_references
          WHERE clone_id = $1 AND kind = 'voice'
-         ORDER BY (source = 'voice_reading') DESC, (transcript IS NOT NULL) DESC, created_at DESC
-         LIMIT 1",
+         ORDER BY created_at DESC
+         LIMIT 120",
     )
     .bind(c.id)
-    .fetch_optional(&st.db)
+    .fetch_all(&st.db)
     .await?;
-    let (ref_id, data, transcript) =
-        reference.ok_or_else(|| AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para o clone falar com ela".into()]))?;
-    Ok((c.id, ref_id.to_string(), data, transcript))
+    let clips = pick_clips(
+        rows.into_iter().map(|(id, data, transcript, source)| Clip { id, data, transcript, source }).collect(),
+    );
+    if clips.is_empty() {
+        return Err(AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para o clone falar com ela".into()]));
+    }
+    let key = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
+    Ok((c.id, key, clips))
 }
 
 fn unavailable(e: anyhow::Error) -> AppError {
@@ -63,14 +138,15 @@ fn unavailable(e: anyhow::Error) -> AppError {
 pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<SayBody>) -> AppResult<axum::response::Response> {
     use axum::http::header;
     let text = b.text.trim();
-    let (clone_id, key, data, transcript) = prepare(&st, &u, text).await?;
+    let (clone_id, key, clips) = prepare(&st, &u, text).await?;
+    let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
     // Primeiro sem a referência (o serviço guarda a voz); se ele não conhece, manda.
     let wav = match inf.live_say(text, &key, None, &cid).await.map_err(unavailable)? {
         Some(w) => w,
         None => inf
-            .live_say(text, &key, Some((&data, transcript.as_deref())), &cid)
+            .live_say(text, &key, Some(&refs), &cid)
             .await
             .map_err(unavailable)?
             .ok_or_else(|| AppError::Unavailable("a voz não aceitou a referência".into()))?,
@@ -88,13 +164,14 @@ pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Jso
 pub async fn stream(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<SayBody>) -> AppResult<axum::response::Response> {
     use axum::http::header;
     let text = b.text.trim();
-    let (clone_id, key, data, transcript) = prepare(&st, &u, text).await?;
+    let (clone_id, key, clips) = prepare(&st, &u, text).await?;
+    let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
     let res = match inf.live_stream(text, &key, None, &cid).await.map_err(unavailable)? {
         Some(r) => r,
         None => inf
-            .live_stream(text, &key, Some((&data, transcript.as_deref())), &cid)
+            .live_stream(text, &key, Some(&refs), &cid)
             .await
             .map_err(unavailable)?
             .ok_or_else(|| AppError::Unavailable("a voz não aceitou a referência".into()))?,
@@ -106,4 +183,127 @@ pub async fn stream(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): 
         .header("x-sample-rate", rate)
         .body(axum::body::Body::from_stream(res.bytes_stream()))
         .map_err(|e| AppError::Other(e.into()))
+}
+
+#[derive(Deserialize)]
+pub struct TurnBody {
+    pub transcript: String,
+    pub audio_b64: Option<String>,
+}
+
+/// O que a pessoa falou numa ligação vira amostra de fala e, com o áudio, amostra
+/// de voz espontânea (fonte "Ligações"): é a melhor referência de entonação.
+pub async fn turn(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<TurnBody>) -> AppResult<Json<serde_json::Value>> {
+    use base64::Engine;
+    let c = require_clone(&st, u.id).await?;
+    if !crate::absorb::is_enabled(&st, c.id, SOURCE).await? {
+        return Ok(Json(json!({ "saved": false })));
+    }
+    let transcript = b.transcript.trim().to_string();
+    if transcript.is_empty() {
+        return Ok(Json(json!({ "saved": false })));
+    }
+    let key = format!("live-{}", Uuid::new_v4());
+    crate::absorb::store(
+        &st,
+        c.id,
+        SOURCE,
+        "speech",
+        vec![crate::absorb::Item { external_id: key.clone(), content: transcript.clone(), contact: None, occurred_at: Some(chrono::Utc::now()) }],
+    )
+    .await?;
+    let mut voice = false;
+    if let Some(a) = &b.audio_b64 {
+        let audio = base64::engine::general_purpose::STANDARD
+            .decode(a.trim())
+            .map_err(|_| AppError::BadRequest("áudio inválido".into()))?;
+        if audio.len() > 15 * 1024 * 1024 {
+            return Err(AppError::BadRequest("áudio maior que 15 MB".into()));
+        }
+        let secs = wav_seconds(&audio);
+        if secs >= 0.8 {
+            sqlx::query(
+                "INSERT INTO media_references (id, clone_id, kind, mime, data, transcript, source, external_id, meta)
+                 VALUES ($1, $2, 'voice', 'audio/wav', $3, $4, $5, $6, $7)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(c.id)
+            .bind(&audio)
+            .bind(&transcript)
+            .bind(SOURCE)
+            .bind(&key)
+            .bind(json!({ "seconds": secs, "live": true }))
+            .execute(&st.db)
+            .await?;
+            // Guarda as 300 falas mais novas (~30 min): material para o treino da voz.
+            sqlx::query(
+                "DELETE FROM media_references WHERE id IN (
+                     SELECT id FROM media_references WHERE clone_id = $1 AND source = $2
+                     ORDER BY created_at DESC OFFSET 300)",
+            )
+            .bind(c.id)
+            .bind(SOURCE)
+            .execute(&st.db)
+            .await?;
+            voice = true;
+        }
+    }
+    crate::absorb::mark_run(&st, c.id, SOURCE, 1, None).await?;
+    Ok(Json(json!({ "saved": true, "voice": voice })))
+}
+
+/// Fonte das falas da ligação: a mesma de "Ligações" (só o microfone da pessoa).
+const SOURCE: &str = "calls";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wav(secs: f32) -> Vec<u8> {
+        let rate = 16000u32;
+        let n = (secs * rate as f32) as u32;
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + n * 2).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&rate.to_le_bytes());
+        v.extend_from_slice(&(rate * 2).to_le_bytes());
+        v.extend_from_slice(&2u16.to_le_bytes());
+        v.extend_from_slice(&16u16.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&(n * 2).to_le_bytes());
+        v.resize(44 + (n * 2) as usize, 0);
+        v
+    }
+
+    fn clip(source: &str, secs: f32, t: &str) -> Clip {
+        Clip { id: Uuid::new_v4(), data: wav(secs), transcript: Some(t.into()), source: source.into() }
+    }
+
+    #[test]
+    fn reads_wav_duration() {
+        assert!((wav_seconds(&wav(3.0)) - 3.0).abs() < 0.01);
+        assert_eq!(wav_seconds(b"nada"), 0.0);
+    }
+
+    #[test]
+    fn prefers_spontaneous_expressive_speech() {
+        let picked = pick_clips(vec![
+            clip("voice_reading", 4.0, "O número é 4821."),
+            clip("voice_reading", 4.0, "Hoje o dia está bonito."),
+            clip("calls", 5.0, "Cara, sério? Não acredito!"),
+            clip("calls", 0.5, "é"),
+            clip("interview", 4.0, "Eu trabalho com produto, adoro o que faço."),
+        ]);
+        let sources: Vec<_> = picked.iter().map(|c| c.source.as_str()).collect();
+        assert_eq!(sources[0], "calls");
+        assert_eq!(sources[1], "interview");
+        assert!(picked.iter().all(|c| wav_seconds(&c.data) >= 0.8));
+        let total: f32 = picked.iter().map(|c| wav_seconds(&c.data)).sum();
+        assert!(total <= 10.0);
+        assert!(!picked.iter().any(|c| c.transcript.as_deref() == Some("O número é 4821.")));
+    }
 }

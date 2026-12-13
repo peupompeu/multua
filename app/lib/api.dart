@@ -151,6 +151,14 @@ class Api {
     return res.bodyBytes;
   }
 
+  /// Uma fala da pessoa numa ligação: o texto vira amostra de fala e o áudio,
+  /// amostra de voz (fonte "Ligações").
+  Future<void> liveTurn(String transcript, Uint8List? audio) =>
+      _send('POST', '/clone/live/turn', {
+        'transcript': transcript,
+        'audio_b64': ?(audio == null ? null : base64Encode(audio)),
+      });
+
   /// Uma frase na voz clonada, em PCM 16 bits mono que chega em pedaços enquanto
   /// a voz é gerada. Erros (sem amostra, identidade, consentimento) viram ApiException.
   Future<({int rate, Stream<Uint8List> chunks})> liveStream(String text) async {

@@ -158,3 +158,22 @@ def test_live_stream_returns_pcm_chunks():
     r = client.post("/v1/live/stream", json={"text": "Oi, sou eu.", "voice_key": "s1", "ref_audio_b64": ref})
     assert r.status_code == 200 and r.headers["x-sample-rate"] == "24000"
     assert len(r.content) > 1000 and len(r.content) % 2 == 0
+
+
+def test_live_reference_from_several_clips():
+    from multua_inference.app import live
+
+    def clip(seconds, sr=16000):
+        b = io.BytesIO()
+        t = np.arange(int(sr * seconds)) / sr
+        sig = np.concatenate([np.zeros(sr // 2), 0.3 * np.sin(2 * np.pi * 200 * t), np.zeros(sr // 2)])
+        sf.write(b, sig.astype(np.float32), sr, format="WAV")
+        return base64.b64encode(b.getvalue()).decode()
+
+    refs = [{"audio_b64": clip(4), "text": "Sério?"}, {"audio_b64": clip(5), "text": "Que demais!"},
+            {"audio_b64": clip(4), "text": "Esse não cabe."}]
+    r = client.post("/v1/live/say", json={"text": "Oi.", "voice_key": "multi", "refs": refs})
+    assert r.status_code == 200
+    ref, text, _ = live._voices["multi"]
+    assert ref.sr == 24000 and 9 < len(ref.samples) / 24000 < 10.5  # silêncios cortados, terceiro trecho fora
+    assert text == "Sério? Que demais!"

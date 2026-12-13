@@ -37,6 +37,7 @@ pub fn router(state: AppState) -> Router {
         .route("/speak", post(interview::speak))
         .route("/clone/live/say", post(live::say))
         .route("/clone/live/stream", post(live::stream))
+        .route("/clone/live/turn", post(live::turn))
         .route("/clone/sources", get(absorb::list))
         .route("/clone/sources/{id}", axum::routing::put(absorb::toggle).delete(absorb::forget))
         .route("/clone/sources/{id}/import", post(absorb::import))

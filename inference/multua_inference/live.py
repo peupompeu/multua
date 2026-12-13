@@ -66,9 +66,36 @@ class LiveVoice:
     def knows(self, key: str) -> bool:
         return key in self._voices
 
-    def remember(self, key: str, ref: Audio, ref_text: str | None) -> None:
-        # Referência longa só atrasa: 8 s bastam para o timbre.
-        n = int(ref.sr * 8)
+    def remember_clips(self, key: str, clips: list[tuple[Audio, str | None]]) -> None:
+        """Monta uma referência com vários trechos (uma pergunta, algo animado,
+        algo calmo): o modelo copia a entonação da referência, e um trecho só,
+        lido, sai reto. Até ~10 s (mais que isso fica lento no MacBook Air)."""
+        sr = 24000
+        gap = np.zeros(int(sr * 0.25), dtype=np.float32)
+        parts: list[np.ndarray] = []
+        texts: list[str] = []
+        total = 0.0
+        for audio, text in clips:
+            a = _trim(_resample(audio, sr))
+            dur = len(a.samples) / sr
+            if dur < 0.6:
+                continue
+            if parts and total + dur > 10:
+                break
+            if parts:
+                parts.append(gap)
+            parts.append(_normalize(a.samples))
+            total += dur
+            if text:
+                texts.append(text.strip())
+        if not parts:
+            raise ValueError("referência de voz vazia")
+        self.remember(key, Audio(np.concatenate(parts), sr), " ".join(texts) or None, limit=10.5)
+
+    def remember(self, key: str, ref: Audio, ref_text: str | None, limit: float = 8) -> None:
+        # Referência longa só atrasa: um trecho de 8 s basta para o timbre.
+        ref = _trim(ref)
+        n = int(ref.sr * limit)
         ref = Audio(ref.samples[:n], ref.sr)
         path = self._tmp / f"{abs(hash(key))}.wav"
         sf.write(path, ref.samples, ref.sr)
@@ -131,3 +158,36 @@ class LiveVoice:
             raise ValueError("a voz não gerou áudio")
         sr = int(getattr(results[0], "sample_rate", 0) or getattr(model, "sample_rate", 24000))
         return Audio(np.concatenate(parts), sr)
+
+
+def _resample(a: Audio, sr: int) -> Audio:
+    if a.sr == sr or len(a.samples) == 0:
+        return a
+    n = int(round(len(a.samples) * sr / a.sr))
+    x = np.linspace(0, len(a.samples) - 1, n)
+    return Audio(np.interp(x, np.arange(len(a.samples)), a.samples).astype(np.float32), sr)
+
+
+def _trim(a: Audio, floor_db: float = -40) -> Audio:
+    """Tira o silêncio do começo e do fim (com 0,15 s de folga)."""
+    s = a.samples
+    if len(s) == 0:
+        return a
+    win = max(int(a.sr * 0.02), 1)
+    n = len(s) // win
+    if n == 0:
+        return a
+    rms = np.sqrt((s[: n * win].reshape(n, win) ** 2).mean(axis=1) + 1e-12)
+    db = 20 * np.log10(rms / (rms.max() + 1e-12))
+    on = np.where(db > floor_db)[0]
+    if len(on) == 0:
+        return a
+    pad = int(a.sr * 0.15)
+    start = max(on[0] * win - pad, 0)
+    end = min((on[-1] + 1) * win + pad, len(s))
+    return Audio(s[start:end], a.sr)
+
+
+def _normalize(s: np.ndarray, peak: float = 0.9) -> np.ndarray:
+    m = float(np.abs(s).max()) if len(s) else 0.0
+    return s if m < 1e-4 else (s * (peak / m)).astype(np.float32)

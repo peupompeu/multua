@@ -327,8 +327,21 @@ class LiveAudio {
   /// Liga o microfone; true se o cancelamento de eco ficou ligado.
   Future<bool> start() async => await _m.invokeMethod<bool>('start') ?? false;
 
-  /// Fecha o turno e devolve o que a pessoa disse; já volta a ouvir.
-  Future<String> next() async => await _m.invokeMethod<String>('next') ?? '';
+  /// Fecha o turno e devolve o que a pessoa disse, com o áudio dela (WAV) quando
+  /// houve fala; já volta a ouvir.
+  Future<Heard> next() async {
+    final r = (await _m.invokeMethod<Map>('next'))?.cast<String, dynamic>();
+    final path = r?['path'] as String?;
+    Uint8List? audio;
+    if (path != null && path.isNotEmpty) {
+      final f = File(path);
+      if (f.existsSync()) {
+        audio = await f.readAsBytes();
+        await f.delete();
+      }
+    }
+    return Heard(r?['text'] as String? ?? '', audio);
+  }
 
   /// Põe um WAV na fila de fala; volta quando ele termina (false se interrompido).
   Future<bool> play(Uint8List wav) async {

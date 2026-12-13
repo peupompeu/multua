@@ -281,15 +281,18 @@ impl Inference {
         &self,
         text: &str,
         voice_key: &str,
-        reference: Option<(&[u8], Option<&str>)>,
+        reference: Option<&[(&[u8], Option<&str>)]>,
         clone_id: &str,
     ) -> anyhow::Result<Option<Vec<u8>>> {
         use base64::Engine;
         let b64 = base64::engine::general_purpose::STANDARD;
         let mut body = serde_json::json!({ "text": text, "voice_key": voice_key, "clone_id": clone_id });
-        if let Some((data, transcript)) = reference {
-            body["ref_audio_b64"] = b64.encode(data).into();
-            body["ref_text"] = transcript.into();
+        if let Some(refs) = reference {
+            body["refs"] = refs
+                .iter()
+                .map(|(data, text)| serde_json::json!({ "audio_b64": b64.encode(data), "text": text }))
+                .collect::<Vec<_>>()
+                .into();
         }
         let mut req = self.http.post(format!("{}/v1/live/say", self.base_url)).json(&body);
         if let Some(t) = &self.token {
@@ -313,14 +316,18 @@ impl Inference {
         &self,
         text: &str,
         voice_key: &str,
-        reference: Option<(&[u8], Option<&str>)>,
+        reference: Option<&[(&[u8], Option<&str>)]>,
         clone_id: &str,
     ) -> anyhow::Result<Option<reqwest::Response>> {
         use base64::Engine;
         let mut body = serde_json::json!({ "text": text, "voice_key": voice_key, "clone_id": clone_id });
-        if let Some((data, transcript)) = reference {
-            body["ref_audio_b64"] = base64::engine::general_purpose::STANDARD.encode(data).into();
-            body["ref_text"] = transcript.into();
+        if let Some(refs) = reference {
+            let b64 = base64::engine::general_purpose::STANDARD;
+            body["refs"] = refs
+                .iter()
+                .map(|(data, text)| serde_json::json!({ "audio_b64": b64.encode(data), "text": text }))
+                .collect::<Vec<_>>()
+                .into();
         }
         let mut req = self.http.post(format!("{}/v1/live/stream", self.base_url)).json(&body);
         if let Some(t) = &self.token {

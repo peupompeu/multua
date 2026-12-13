@@ -129,13 +129,29 @@ def health() -> dict:
             "live": {"engine": live.engine, "model": live.model_id if live.engine == "mlx" else None}}
 
 
+class RefClip(BaseModel):
+    audio_b64: str
+    text: str | None = None
+
+
 class LiveSayIn(BaseModel):
     text: str = Field(min_length=1, max_length=600)
-    voice_key: str = Field(min_length=1, max_length=200)
+    voice_key: str = Field(min_length=1, max_length=400)
     ref_audio_b64: str | None = None
     ref_text: str | None = None
+    # Vários trechos de referência, já na ordem de preferência.
+    refs: list[RefClip] = Field(default_factory=list, max_length=8)
     clone_id: str | None = None
     language: str = "Portuguese"
+
+
+def _remember(body: LiveSayIn) -> None:
+    if body.refs:
+        live.remember_clips(body.voice_key, [(decode_audio(r.audio_b64), r.text) for r in body.refs])
+    elif body.ref_audio_b64:
+        live.remember(body.voice_key, decode_audio(body.ref_audio_b64), body.ref_text)
+    elif not live.knows(body.voice_key):
+        raise HTTPException(409, "voz_desconhecida")
 
 
 @app.post("/v1/live/stream", dependencies=[Depends(auth)])
@@ -143,10 +159,7 @@ def live_stream(body: LiveSayIn):
     """Como /v1/live/say, mas devolve PCM 16 bits mono em pedaços, à medida que a
     voz é gerada (cabeçalho X-Sample-Rate). Fica só entre o Mac e a pessoa, então
     não leva a marca de conteúdo sintético que vai nos arquivos exportados."""
-    if body.ref_audio_b64:
-        live.remember(body.voice_key, decode_audio(body.ref_audio_b64), body.ref_text)
-    elif not live.knows(body.voice_key):
-        raise HTTPException(409, "voz_desconhecida")
+    _remember(body)
     chunks = live.stream(body.voice_key, body.text, body.language)
     first = next(chunks, None)
     if first is None:
@@ -167,10 +180,7 @@ def live_stream(body: LiveSayIn):
 async def live_say(body: LiveSayIn) -> Out:
     """Uma frase na voz clonada, para a conversa ao vivo. A referência só precisa
     vir na primeira frase de cada voice_key; sem ela e sem cache, responde 409."""
-    if body.ref_audio_b64:
-        live.remember(body.voice_key, decode_audio(body.ref_audio_b64), body.ref_text)
-    elif not live.knows(body.voice_key):
-        raise HTTPException(409, "voz_desconhecida")
+    _remember(body)
     audio = await run_in_threadpool(live.say, body.voice_key, body.text, body.language)
     return Out(mime="audio/wav", data_b64=b64(marking.mark_wav(audio.wav_bytes(), body.clone_id)))
 

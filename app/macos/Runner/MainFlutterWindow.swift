@@ -248,6 +248,11 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
   private var attached = false
   private var running = false
   private var echoCancel = false
+  /// O que a pessoa fala em cada turno vai para um WAV (só o microfone dela, com o
+  /// eco do clone já tirado), que vira amostra de voz para o treino.
+  private var monoFormat: AVAudioFormat?
+  private var turnFile: AVAudioFile?
+  private var turnURL: URL?
 
   private let lock = NSLock()
   private var recognizer: SFSpeechRecognizer?
@@ -358,6 +363,7 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     // Com o cancelamento de eco o microfone chega em 9 canais iguais, e o
     // reconhecimento de fala ignora buffer multicanal: manda só o canal 0, mono.
     let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1)!
+    monoFormat = mono
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
       guard let self, let src = buffer.floatChannelData?[0],
             let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength) else { return }
@@ -365,8 +371,10 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
       one.floatChannelData![0].update(from: src, count: Int(buffer.frameLength))
       self.lock.lock()
       let req = self.request
+      let file = self.turnFile
       self.lock.unlock()
       req?.append(one)
+      try? file?.write(from: one)
       if let ch = one.floatChannelData?[0] {
         let n = Int(one.frameLength)
         var sum: Float = 0
@@ -389,7 +397,7 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
   }
 
   /// Fecha o turno atual (devolve o que a pessoa disse) e já começa a ouvir o próximo.
-  private func newTurn() -> String {
+  private func newTurn() -> [String: Any] {
     lock.lock()
     let said = text
     request?.endAudio()
@@ -397,11 +405,40 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     text = ""
     turn += 1
     let current = turn
+    // Fecha o WAV do turno; só fica com ele se a pessoa disse algo.
+    var saved = ""
+    if let url = turnURL {
+      turnFile = nil
+      if said.trimmingCharacters(in: .whitespaces).isEmpty {
+        try? FileManager.default.removeItem(at: url)
+      } else {
+        saved = url.path
+      }
+    }
+    turnURL = nil
+    if running, let mono = monoFormat {
+      let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("multua-ligacao-\(Int(Date().timeIntervalSince1970 * 1000)).wav")
+      turnFile = try? AVAudioFile(
+        forWriting: url,
+        settings: [
+          AVFormatIDKey: kAudioFormatLinearPCM,
+          AVSampleRateKey: mono.sampleRate,
+          AVNumberOfChannelsKey: 1,
+          AVLinearPCMBitDepthKey: 16,
+          AVLinearPCMIsFloatKey: false,
+        ],
+        commonFormat: .pcmFormatFloat32,
+        interleaved: false
+      )
+      turnURL = turnFile == nil ? nil : url
+    }
+    let out: [String: Any] = ["text": said, "path": saved]
     guard running, let rec = recognizer else {
       request = nil
       task = nil
       lock.unlock()
-      return said
+      return out
     }
     let req = SFSpeechAudioBufferRecognitionRequest()
     req.shouldReportPartialResults = true
@@ -426,7 +463,7 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
         }
       }
     }
-    return said
+    return out
   }
 
   private func play(_ path: String, result: @escaping FlutterResult) {
@@ -530,6 +567,9 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     task = nil
     text = ""
     turn += 1
+    turnFile = nil
+    if let url = turnURL { try? FileManager.default.removeItem(at: url) }
+    turnURL = nil
     lock.unlock()
     try? engine.inputNode.setVoiceProcessingEnabled(false)
   }
