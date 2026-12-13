@@ -338,14 +338,15 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
 
   private func startEngine(voiceProcessing: Bool) throws {
     let input = engine.inputNode
-    if input.isVoiceProcessingEnabled != voiceProcessing {
-      try input.setVoiceProcessingEnabled(voiceProcessing)
-    }
-    _ = engine.mainMixerNode  // garante a saída no grafo antes de ligar
     if !attached {
       engine.attach(player)
       engine.connect(player, to: engine.mainMixerNode, format: playFormat)
       attached = true
+    }
+    // O cancelamento de eco só abre (sem o erro -10875) se for ligado depois que
+    // a saída já está no grafo; ligado antes, o macOS recusa no MacBook Air.
+    if input.isVoiceProcessingEnabled != voiceProcessing {
+      try input.setVoiceProcessingEnabled(voiceProcessing)
     }
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else {
