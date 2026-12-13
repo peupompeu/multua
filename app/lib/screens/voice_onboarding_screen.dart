@@ -564,7 +564,7 @@ class _PrivacyCard extends StatelessWidget {
     (
       Icons.lock_outline,
       'Só para o seu clone',
-      'Nada é vendido nem usado para treinar outros modelos. Assinaturas nunca são copiadas.',
+      'Seus dados servem só para ele, e você apaga tudo quando quiser. Assinaturas nunca são copiadas.',
     ),
   ];
 
