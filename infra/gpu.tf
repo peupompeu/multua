@@ -49,6 +49,9 @@ resource "google_cloud_run_v2_service" "llm" {
         "--max-model-len", "65536",
         "--gpu-memory-utilization", "0.92",
         "--enable-prefix-caching",
+        # Lê cada shard inteiro de uma vez. Com mmap preguiçoso sobre o bucket montado
+        # (gcsfuse) a leitura caía para ~4 MB/s e a subida passava de 1 h.
+        "--safetensors-load-strategy", "eager",
         "--trust-remote-code",
         "--kv-cache-dtype", "fp8",
         "--enable-auto-tool-choice",
@@ -90,6 +93,12 @@ resource "google_cloud_run_v2_service" "llm" {
         failure_threshold     = 90
       }
     }
+  }
+
+  # Carregar ~35 GB de pesos na GPU leva vários minutos na primeira revisão.
+  timeouts {
+    create = "40m"
+    update = "40m"
   }
 
   depends_on = [google_secret_manager_secret_iam_member.gpu_secrets, google_storage_bucket_iam_member.gpu_reads]

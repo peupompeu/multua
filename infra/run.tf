@@ -173,7 +173,8 @@ resource "google_cloud_run_v2_service" "backoffice" {
         container_port = 8080
       }
       resources {
-        limits = { cpu = "1", memory = "256Mi" }
+        # O Cloud Run não aceita menos de 512 Mi com a CPU sempre alocada.
+        limits = { cpu = "1", memory = "512Mi" }
       }
     }
   }
@@ -199,7 +200,8 @@ resource "google_cloud_run_v2_service" "webapp" {
         container_port = 8080
       }
       resources {
-        limits = { cpu = "1", memory = "256Mi" }
+        # O Cloud Run não aceita menos de 512 Mi com a CPU sempre alocada.
+        limits = { cpu = "1", memory = "512Mi" }
       }
     }
   }
