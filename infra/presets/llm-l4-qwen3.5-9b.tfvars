@@ -9,8 +9,3 @@ llm_reasoning_parser = "qwen3"
 llm_max_model_len    = 32768
 # Pesos em bf16 (~18 GB) quantizados para FP8 na subida: sobra memória para o cache.
 llm_extra_args = ["--quantization", "fp8", "--max-cudagraph-capture-size", "64"]
-models_to_prefetch = [
-  "Qwen/Qwen3.5-9B",
-  "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
-  "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
-]

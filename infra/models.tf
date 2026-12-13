@@ -5,12 +5,13 @@
 #
 # O bucket é preenchido uma vez pelo job `multua-<env>-prefetch` (CPU, sem GPU):
 #   gcloud run jobs execute multua-<env>-prefetch --region <gpu_region> --wait
-# Rode de novo depois de trocar um modelo em `models_to_prefetch`.
+# Rode de novo depois de trocar um modelo (`models_to_prefetch` ou `llm_hf_model`).
 
 locals {
   models_bucket = "${var.project_id}-${local.name}-models"
   # Pasta de cada modelo dentro do bucket (o nome do repositório, sem o dono).
-  model_dir = { for repo in var.models_to_prefetch : repo => "/models/${element(split("/", repo), 1)}" }
+  prefetch_models = distinct(concat(var.models_to_prefetch, local.llm_on_gpu ? [var.llm_hf_model] : []))
+  model_dir       = { for repo in local.prefetch_models : repo => "/models/${element(split("/", repo), 1)}" }
 }
 
 resource "google_storage_bucket" "models" {
@@ -84,7 +85,7 @@ resource "google_cloud_run_v2_job" "prefetch" {
         ]
         env {
           name  = "MODELS"
-          value = join(",", var.models_to_prefetch)
+          value = join(",", local.prefetch_models)
         }
         env {
           name  = "HF_HUB_DISABLE_PROGRESS_BARS"

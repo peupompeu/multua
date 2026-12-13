@@ -210,10 +210,9 @@ variable "live_tts_model" {
 }
 
 variable "models_to_prefetch" {
-  description = "Repositórios do Hugging Face que o job de prefetch copia para o bucket de modelos"
+  description = "Repositórios do Hugging Face que o job de prefetch copia para o bucket de modelos. O modelo do vLLM (llm_hf_model) entra sozinho quando o texto roda na nossa GPU."
   type        = list(string)
   default = [
-    "Qwen/Qwen4-35B-A3B-FP8",
     "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
     "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
   ]
