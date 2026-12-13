@@ -1,0 +1,9 @@
+project_id  = "meu-projeto-gcp"
+region      = "southamerica-east1"
+environment = "dev"
+admin_email = "voce@exemplo.com"
+
+# Depois do primeiro build (veja infra/README.md):
+# api_image        = "southamerica-east1-docker.pkg.dev/meu-projeto-gcp/multua/api:<tag>"
+# backoffice_image = "southamerica-east1-docker.pkg.dev/meu-projeto-gcp/multua/backoffice:<tag>"
+# webapp_image     = "southamerica-east1-docker.pkg.dev/meu-projeto-gcp/multua/webapp:<tag>"

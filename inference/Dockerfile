@@ -1,0 +1,33 @@
+# Serviço de inferência com GPU (Cloud Run L4). Os pesos dos modelos são baixados do
+# Hugging Face na primeira chamada de cada modalidade.
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
+
+ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 PYTHONUNBUFFERED=1 \
+    HF_HOME=/models PORT=8080 MULTUA_BACKEND=models
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 python3-venv python3-pip python3-dev build-essential cmake ffmpeg git libsndfile1 sox \
+    && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /venv
+ENV PATH=/venv/bin:$PATH
+
+WORKDIR /srv
+COPY pyproject.toml ./
+COPY multua_inference ./multua_inference
+# WITH_MODELS=0 gera uma imagem leve só com o backend stub (desenvolvimento).
+ARG WITH_MODELS=1
+RUN if [ "$WITH_MODELS" = "1" ]; then \
+      pip install torch --index-url https://download.pytorch.org/whl/cu128 && pip install '.[models]' ; \
+    else pip install . ; fi
+
+# MuseTalk (MIT) para vídeo com sincronia labial. Opcional porque as dependências
+# (mmcv, mmpose) são pesadas: sem ele, o vídeo sai com a foto parada e a voz clonada.
+ARG INSTALL_MUSETALK=0
+RUN if [ "$INSTALL_MUSETALK" = "1" ]; then \
+      git clone --depth 1 https://github.com/TMElyralab/MuseTalk /opt/musetalk \
+      && pip install -r /opt/musetalk/requirements.txt \
+      && cd /opt/musetalk && sh ./download_weights.sh ; \
+    fi
+ENV MUSETALK_DIR=/opt/musetalk
+
+EXPOSE 8080
+CMD ["sh", "-c", "uvicorn multua_inference.app:app --host 0.0.0.0 --port ${PORT}"]

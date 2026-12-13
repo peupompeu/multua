@@ -1,0 +1,45 @@
+[project]
+name = "multua-inference"
+version = "0.1.0"
+description = "Inferência open source do Multua: voz (Qwen3-TTS), imagem (FLUX.2 klein 4B), vídeo (MuseTalk) e transcrição (Whisper)"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "numpy>=1.26",
+  "pillow>=11",
+  "soundfile>=0.12",
+  # Letra à mão: visão computacional clássica, roda em CPU.
+  "opencv-python-headless>=4.10",
+  "scikit-image>=0.24",
+  "scipy>=1.13",
+]
+
+[project.optional-dependencies]
+# Modelos reais. Instale só onde houver GPU (ou Apple Silicon para voz e transcrição).
+models = [
+  "torch>=2.5",
+  "qwen-tts",
+  "diffusers @ git+https://github.com/huggingface/diffusers.git",
+  "transformers>=4.57",
+  "accelerate>=1.0",
+  "faster-whisper>=1.1",
+  "face-recognition>=1.3",
+  # Voz do Multua na conversa de apresentação. O português usa o espeak-ng
+  # (instalado à parte: brew install espeak-ng / apt install espeak-ng).
+  "kokoro>=0.9",
+]
+# Voz clonada ao vivo no Mac (Apple Silicon): Qwen3-TTS em MLX.
+mac = ["mlx-audio; sys_platform == 'darwin' and platform_machine == 'arm64'", "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+# Limpa o chiado das referências de voz (o modelo copia o ruído). DeepFilterNet
+# é melhor para fala; noisereduce é o leve.
+clean = ["deepfilternet", "noisereduce"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["multua_inference", "multua_inference.handwriting"]

@@ -1,0 +1,157 @@
+# Modelos open source em Cloud Run com GPU (opcional: enable_gpu = true).
+#
+# - multua-llm: vLLM servindo o Qwen4 35B-A3B com API compatível com OpenAI.
+# - multua-inference: voz (Qwen3-TTS), imagem (FLUX.2 klein 4B), vídeo (MuseTalk)
+#   e transcrição (Whisper), ver inference/.
+#
+# Os dois ficam públicos na rede mas exigem token (VLLM_API_KEY / INFERENCE_TOKEN),
+# que só a API conhece. Escalam a zero: o primeiro pedido depois de ocioso espera
+# o modelo carregar (alguns minutos no LLM).
+
+resource "google_cloud_run_v2_service" "llm" {
+  count               = var.enable_gpu ? 1 : 0
+  name                = "${local.name}-llm"
+  location            = var.gpu_region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
+  labels              = local.labels
+
+  template {
+    service_account                  = google_service_account.gpu[0].email
+    timeout                          = "900s"
+    gpu_zonal_redundancy_disabled    = true
+    max_instance_request_concurrency = 32
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = var.gpu_max_instances
+    }
+
+    node_selector {
+      accelerator = var.llm_gpu
+    }
+
+    containers {
+      image = var.llm_image
+      args = [
+        "--model", var.llm_hf_model,
+        "--served-model-name", var.llm_hf_model,
+        "--port", "8000",
+        "--max-model-len", "65536",
+        "--gpu-memory-utilization", "0.92",
+        "--enable-prefix-caching",
+        "--trust-remote-code",
+        "--kv-cache-dtype", "fp8",
+        "--enable-auto-tool-choice",
+        "--tool-call-parser", "qwen4",
+        "--reasoning-parser", "qwen4",
+      ]
+      ports {
+        container_port = 8000
+      }
+      resources {
+        limits = {
+          cpu              = var.llm_gpu == "nvidia-l4" ? "8" : "20"
+          # O Qwen4 deixa a tabela de n-gramas (~20 GB em FP8) na RAM do host.
+          memory = var.llm_gpu == "nvidia-l4" ? "32Gi" : "80Gi"
+          "nvidia.com/gpu" = "1"
+        }
+        cpu_idle          = false
+        startup_cpu_boost = true
+      }
+      env {
+        name = "VLLM_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.generated["llm-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      startup_probe {
+        tcp_socket {
+          port = 8000
+        }
+        initial_delay_seconds = 60
+        period_seconds        = 10
+        failure_threshold     = 90
+      }
+    }
+  }
+
+  depends_on = [google_secret_manager_secret_iam_member.gpu_secrets]
+}
+
+resource "google_cloud_run_v2_service" "inference" {
+  count               = var.enable_gpu ? 1 : 0
+  name                = "${local.name}-inference"
+  location            = var.gpu_region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
+  labels              = local.labels
+
+  template {
+    service_account                  = google_service_account.gpu[0].email
+    timeout                          = "900s"
+    gpu_zonal_redundancy_disabled    = true
+    max_instance_request_concurrency = 2
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = var.gpu_max_instances
+    }
+
+    node_selector {
+      accelerator = "nvidia-l4"
+    }
+
+    containers {
+      image = var.inference_image
+      ports {
+        container_port = 8080
+      }
+      resources {
+        limits = {
+          cpu              = "8"
+          memory           = "32Gi"
+          "nvidia.com/gpu" = "1"
+        }
+        cpu_idle          = false
+        startup_cpu_boost = true
+      }
+      env {
+        name  = "MULTUA_BACKEND"
+        value = "models"
+      }
+      env {
+        name = "INFERENCE_TOKEN"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.generated["inference-token"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      startup_probe {
+        http_get {
+          path = "/health"
+        }
+        period_seconds    = 10
+        failure_threshold = 30
+      }
+    }
+  }
+
+  depends_on = [google_secret_manager_secret_iam_member.gpu_secrets]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "gpu_public" {
+  for_each = var.enable_gpu ? {
+    llm       = google_cloud_run_v2_service.llm[0].name
+    inference = google_cloud_run_v2_service.inference[0].name
+  } : {}
+  name     = each.value
+  location = var.gpu_region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}

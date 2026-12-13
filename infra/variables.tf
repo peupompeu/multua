@@ -1,0 +1,156 @@
+variable "project_id" {
+  description = "Projeto GCP onde o Multua roda"
+  type        = string
+}
+
+variable "region" {
+  description = "Região GCP"
+  type        = string
+  default     = "southamerica-east1"
+}
+
+variable "environment" {
+  description = "Nome do ambiente (dev, staging, prod)"
+  type        = string
+  default     = "dev"
+}
+
+variable "api_image" {
+  description = "Imagem da API (Artifact Registry). Na primeira aplicação pode ficar com a imagem de exemplo."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "backoffice_image" {
+  description = "Imagem do backoffice (nginx com o build do React)"
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "webapp_image" {
+  description = "Imagem do app Flutter para web (nginx com o build web)"
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "db_tier" {
+  description = "Máquina do Cloud SQL"
+  type        = string
+  default     = "db-custom-1-3840"
+}
+
+variable "db_high_availability" {
+  description = "Cloud SQL regional (alta disponibilidade). Recomendado em prod."
+  type        = bool
+  default     = false
+}
+
+variable "admin_email" {
+  description = "Email do primeiro administrador do backoffice"
+  type        = string
+}
+
+variable "claude_model" {
+  description = "Modelo Claude usado pelo clone"
+  type        = string
+  default     = "claude-opus-5-5"
+}
+
+variable "api_min_instances" {
+  description = "Instâncias mínimas da API (0 permite escalar a zero)"
+  type        = number
+  default     = 0
+}
+
+variable "api_max_instances" {
+  type    = number
+  default = 10
+}
+
+variable "extra_cors_origins" {
+  description = "Origens extras liberadas no CORS da API (ex.: domínios próprios)"
+  type        = list(string)
+  default     = []
+}
+
+# Modelos -----------------------------------------------------------------
+
+variable "llm_provider" {
+  description = "open_source (Qwen via vLLM, padrão) ou claude"
+  type        = string
+  default     = "open_source"
+  validation {
+    condition     = contains(["open_source", "claude"], var.llm_provider)
+    error_message = "Use open_source ou claude."
+  }
+}
+
+variable "enable_gpu" {
+  description = "Cria os serviços com GPU (vLLM com Qwen e inferência de voz, imagem e vídeo). Tem custo por hora enquanto houver instância ativa."
+  type        = bool
+  default     = false
+}
+
+variable "gpu_region" {
+  description = "Região dos serviços com GPU. southamerica-east1 não tem GPU no Cloud Run; us-central1 tem L4 e RTX PRO 6000."
+  type        = string
+  default     = "us-central1"
+}
+
+variable "llm_hf_model" {
+  description = "Modelo servido pelo vLLM"
+  type        = string
+  default     = "Qwen/Qwen4-35B-A3B-FP8"
+}
+
+variable "llm_gpu" {
+  description = "GPU do vLLM. O Qwen4 35B-A3B em FP8 usa ~40 GB de pesos na GPU (mais o cache): RTX PRO 6000 (96 GB)."
+  type        = string
+  default     = "nvidia-rtx-pro-6000"
+}
+
+variable "llm_image" {
+  description = "Imagem do vLLM. O Qwen4 pede vLLM 0.36+ (ainda em nightly); a imagem qwen4 já traz o suporte."
+  type        = string
+  default     = "vllm/vllm-openai:qwen4"
+}
+
+variable "llm_base_url" {
+  description = "Servidor compatível com OpenAI usado quando enable_gpu = false (ex.: um vLLM seu). Vazio = sem modelo de texto."
+  type        = string
+  default     = ""
+}
+
+variable "inference_image" {
+  description = "Imagem do serviço de inferência (inference/Dockerfile)"
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "gpu_max_instances" {
+  description = "Máximo de instâncias por serviço com GPU (limitado pela cota de GPU do projeto)"
+  type        = number
+  default     = 1
+}
+
+# Conectores --------------------------------------------------------------
+
+variable "slack_client_id" {
+  type    = string
+  default = ""
+}
+
+variable "google_client_id" {
+  type    = string
+  default = ""
+}
+
+variable "microsoft_client_id" {
+  type    = string
+  default = ""
+}
+
+variable "microsoft_tenant" {
+  type    = string
+  default = "common"
+}
