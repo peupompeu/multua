@@ -308,6 +308,36 @@ impl Inference {
         Ok(Some(b64.decode(g.data_b64)?))
     }
 
+    /// Como `live_say`, mas devolve a resposta aberta para repassar em pedaços.
+    pub async fn live_stream(
+        &self,
+        text: &str,
+        voice_key: &str,
+        reference: Option<(&[u8], Option<&str>)>,
+        clone_id: &str,
+    ) -> anyhow::Result<Option<reqwest::Response>> {
+        use base64::Engine;
+        let mut body = serde_json::json!({ "text": text, "voice_key": voice_key, "clone_id": clone_id });
+        if let Some((data, transcript)) = reference {
+            body["ref_audio_b64"] = base64::engine::general_purpose::STANDARD.encode(data).into();
+            body["ref_text"] = transcript.into();
+        }
+        let mut req = self.http.post(format!("{}/v1/live/stream", self.base_url)).json(&body);
+        if let Some(t) = &self.token {
+            req = req.bearer_auth(t);
+        }
+        let res = req.send().await?;
+        if res.status() == reqwest::StatusCode::CONFLICT {
+            return Ok(None);
+        }
+        if !res.status().is_success() {
+            let status = res.status();
+            let text = res.text().await.unwrap_or_default();
+            anyhow::bail!("inferência respondeu {status}: {}", text.chars().take(300).collect::<String>());
+        }
+        Ok(Some(res))
+    }
+
     pub async fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String> {
         use base64::Engine;
         let mut req = self.http.post(format!("{}/v1/transcribe", self.base_url)).json(&serde_json::json!({

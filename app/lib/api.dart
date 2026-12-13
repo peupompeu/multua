@@ -151,6 +151,38 @@ class Api {
     return res.bodyBytes;
   }
 
+  /// Uma frase na voz clonada, em PCM 16 bits mono que chega em pedaços enquanto
+  /// a voz é gerada. Erros (sem amostra, identidade, consentimento) viram ApiException.
+  Future<({int rate, Stream<Uint8List> chunks})> liveStream(String text) async {
+    final req = http.Request('POST', Uri.parse('$apiUrl/clone/live/stream'))
+      ..headers.addAll({..._headers, 'Content-Type': 'application/json'})
+      ..body = jsonEncode({'text': text});
+    final res = await _http.send(req).timeout(const Duration(seconds: 30));
+    if (res.statusCode >= 400) {
+      throw ApiException(
+        res.statusCode,
+        _errorMessage(
+          await res.stream.bytesToString(),
+          'sua voz não respondeu',
+        ),
+      );
+    }
+    final rate = int.tryParse(res.headers['x-sample-rate'] ?? '') ?? 24000;
+    return (rate: rate, chunks: res.stream.map(Uint8List.fromList));
+  }
+
+  static String _errorMessage(String body, String fallback) {
+    try {
+      final e = (jsonDecode(body) as Map)['error'] as Map;
+      final reasons = (e['reasons'] as List?)?.cast<String>();
+      return reasons != null && reasons.isNotEmpty
+          ? reasons.join('; ')
+          : e['message'] as String? ?? fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
   /// Uma frase na voz clonada da pessoa (conversa ao vivo). Devolve WAV.
   Future<Uint8List> liveSay(String text) async {
     final res = await _http
@@ -161,15 +193,10 @@ class Api {
         )
         .timeout(const Duration(seconds: 40));
     if (res.statusCode >= 400) {
-      var msg = 'sua voz não respondeu';
-      try {
-        final e = (jsonDecode(res.body) as Map)['error'] as Map;
-        final reasons = (e['reasons'] as List?)?.cast<String>();
-        msg = reasons != null && reasons.isNotEmpty
-            ? reasons.join('; ')
-            : e['message'] as String? ?? msg;
-      } catch (_) {}
-      throw ApiException(res.statusCode, msg);
+      throw ApiException(
+        res.statusCode,
+        _errorMessage(res.body, 'sua voz não respondeu'),
+      );
     }
     return res.bodyBytes;
   }

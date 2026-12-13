@@ -10,6 +10,8 @@ import tempfile
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import StreamingResponse
+import numpy as np
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -134,6 +136,31 @@ class LiveSayIn(BaseModel):
     ref_text: str | None = None
     clone_id: str | None = None
     language: str = "Portuguese"
+
+
+@app.post("/v1/live/stream", dependencies=[Depends(auth)])
+def live_stream(body: LiveSayIn):
+    """Como /v1/live/say, mas devolve PCM 16 bits mono em pedaços, à medida que a
+    voz é gerada (cabeçalho X-Sample-Rate). Fica só entre o Mac e a pessoa, então
+    não leva a marca de conteúdo sintético que vai nos arquivos exportados."""
+    if body.ref_audio_b64:
+        live.remember(body.voice_key, decode_audio(body.ref_audio_b64), body.ref_text)
+    elif not live.knows(body.voice_key):
+        raise HTTPException(409, "voz_desconhecida")
+    chunks = live.stream(body.voice_key, body.text, body.language)
+    first = next(chunks, None)
+    if first is None:
+        raise HTTPException(500, "a voz não gerou áudio")
+
+    def pcm(a) -> bytes:
+        return (np.clip(a.samples, -1, 1) * 32767).astype("<i2").tobytes()
+
+    def body_iter():
+        yield pcm(first)
+        for c in chunks:
+            yield pcm(c)
+
+    return StreamingResponse(body_iter(), media_type="application/octet-stream", headers={"X-Sample-Rate": str(first.sr)})
 
 
 @app.post("/v1/live/say", dependencies=[Depends(auth)])

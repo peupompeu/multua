@@ -55,6 +55,7 @@ class LiveAudio {
   Future<void> start() async => throw _off();
   Future<String> next() async => '';
   Future<bool> play(Uint8List wav) async => false;
+  Future<bool> playPcm(Uint8List pcm, int rate) async => false;
   Future<void> stopPlaying() async {}
   Future<void> stop() async {}
 }

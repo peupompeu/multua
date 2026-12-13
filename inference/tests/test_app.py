@@ -148,3 +148,13 @@ def test_live_say_caches_reference_per_voice_key():
     again = client.post("/v1/live/say", json={"text": "E agora sem referência.", "voice_key": "k1"})
     assert again.status_code == 200
     assert client.get("/health").json()["live"]["engine"] == "backend"
+
+
+def test_live_stream_returns_pcm_chunks():
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros(16000, dtype=np.float32) + 0.01, 16000, format="WAV")
+    ref = base64.b64encode(buf.getvalue()).decode()
+    assert client.post("/v1/live/stream", json={"text": "Oi.", "voice_key": "s-nova"}).status_code == 409
+    r = client.post("/v1/live/stream", json={"text": "Oi, sou eu.", "voice_key": "s1", "ref_audio_b64": ref})
+    assert r.status_code == 200 and r.headers["x-sample-rate"] == "24000"
+    assert len(r.content) > 1000 and len(r.content) % 2 == 0

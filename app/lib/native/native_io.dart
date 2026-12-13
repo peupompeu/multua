@@ -343,6 +343,11 @@ class LiveAudio {
     }
   }
 
+  /// Põe na fila um pedaço de PCM 16 bits mono; volta quando ele termina de tocar.
+  Future<bool> playPcm(Uint8List pcm, int rate) async =>
+      await _m.invokeMethod<bool>('playPcm', {'data': pcm, 'rate': rate}) ??
+      false;
+
   Future<void> stopPlaying() => _m.invokeMethod('stopPlaying');
   Future<void> stop() => _m.invokeMethod('stop');
 }

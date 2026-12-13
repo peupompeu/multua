@@ -104,8 +104,11 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
   Conversation? _conversation;
   final _started = DateTime.now();
 
-  Future<void> _synthChain = Future.value();
-  Future<void> _playChain = Future.value();
+  /// Frases faladas em ordem; cada uma é gerada e posta na fila do áudio.
+  Future<void> _chain = Future.value();
+
+  /// Fim do último pedaço posto na fila do áudio.
+  Future<bool> _lastPlay = Future.value(true);
 
   @override
   void initState() {
@@ -205,8 +208,8 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
   void _interrupt() {
     _gen++;
     _audio.stopPlaying();
-    _synthChain = Future.value();
-    _playChain = Future.value();
+    _chain = Future.value();
+    _lastPlay = Future.value(true);
     _set(() {
       _phase = _Phase.listening;
       _caption = '';
@@ -220,13 +223,21 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     return widget.api.sendMessage(_conversation!.id, text);
   }
 
+  /// No Mac o modelo de texto e a voz dividem o chip: juntos, a voz fica mais
+  /// lenta que a fala. Então eles revezam: a resposta (curta) termina e só aí a
+  /// voz começa, já em streaming (primeiro pedaço em ~0,4 s).
+  static const _overlap = false;
+
   Future<void> _respond(int gen, String text) async {
     final splitter = SentenceSplitter();
     final reply = StringBuffer();
-    var spoke = false;
-    void say(String s) {
-      spoke = true;
-      _enqueue(gen, s);
+    final sentences = <String>[];
+    void ready(String s) {
+      if (_overlap) {
+        _enqueue(gen, s);
+      } else {
+        sentences.add(s);
+      }
     }
 
     try {
@@ -235,7 +246,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         switch (ev) {
           case ChatDelta(:final text):
             reply.write(text);
-            splitter.push(text).forEach(say);
+            splitter.push(text).forEach(ready);
           case ChatError(:final message):
             _set(() => _error = message);
           case ChatDone():
@@ -243,17 +254,22 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         }
       }
       final rest = splitter.flush();
-      if (rest != null && gen == _gen) say(rest);
+      if (rest != null) ready(rest);
     } catch (e) {
       _set(
         () => _error = e is ApiException ? e.message : 'conexão interrompida',
       );
     }
+    if (gen != _gen) return;
     if (reply.isNotEmpty) {
       _history.add((role: 'clone', content: reply.toString().trim()));
     }
-    // Quando a última frase terminar de tocar, volta a ouvir.
-    _playChain = _playChain.then((_) {
+    for (final s in sentences) {
+      _enqueue(gen, s);
+    }
+    // Quando o último pedaço terminar de tocar, volta a ouvir.
+    _chain = _chain.then((_) async {
+      await _lastPlay;
       if (gen == _gen && _phase != _Phase.listening) {
         _set(() {
           _phase = _Phase.listening;
@@ -261,36 +277,65 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         });
       }
     });
-    if (!spoke && gen == _gen) _set(() => _phase = _Phase.listening);
   }
 
-  /// A síntese vai em fila (uma frase por vez no serviço de voz), mas a frase
-  /// seguinte já é gerada enquanto a anterior toca.
   void _enqueue(int gen, String sentence) {
-    final audio = Completer<Uint8List?>();
-    _synthChain = _synthChain.then((_) async {
-      if (gen != _gen) return audio.complete(null);
-      audio.complete(await _voice(sentence));
-    });
-    _playChain = _playChain.then((_) async {
-      final wav = await audio.future;
-      if (wav == null || gen != _gen || _closed) return;
-      _set(() {
-        if (_measured != gen) {
-          _measured = gen;
-          _latency = DateTime.now().difference(_turnEnded);
-        }
-        _phase = _Phase.speaking;
-        _caption = sentence;
-      });
-      await _audio.play(wav);
+    _chain = _chain.then((_) async {
+      if (gen != _gen || _closed) return;
+      try {
+        await _speakSentence(gen, sentence);
+      } catch (_) {
+        // Uma frase que falhou não derruba a ligação.
+      }
     });
   }
 
-  Future<Uint8List?> _voice(String sentence) async {
+  /// Gera a frase e põe os pedaços na fila do áudio assim que chegam. Volta
+  /// quando a frase inteira está na fila (não quando termina de tocar), para a
+  /// próxima já começar a ser gerada.
+  Future<void> _speakSentence(int gen, String sentence) async {
+    var shown = false;
+    void show() {
+      if (shown) return;
+      shown = true;
+      _lastPlay.then((_) {
+        if (gen != _gen) return;
+        _set(() {
+          if (_measured != gen) {
+            _measured = gen;
+            _latency = DateTime.now().difference(_turnEnded);
+          }
+          _phase = _Phase.speaking;
+          _caption = sentence;
+        });
+      });
+    }
+
     if (_ownVoice) {
       try {
-        return await widget.api.liveSay(sentence);
+        final voice = await widget.api.liveStream(sentence);
+        final pending = BytesBuilder(copy: false);
+        // Segura ~0,3 s no começo de cada frase para não picotar.
+        final preroll = (voice.rate * 2 * 0.3).round();
+        var started = false;
+        int? odd;
+        await for (var chunk in voice.chunks) {
+          if (gen != _gen || _closed) return;
+          if (odd != null) chunk = Uint8List.fromList([odd, ...chunk]);
+          odd = chunk.length.isOdd ? chunk.last : null;
+          pending.add(
+            chunk.length.isOdd ? chunk.sublist(0, chunk.length - 1) : chunk,
+          );
+          if (!started && pending.length < preroll) continue;
+          started = true;
+          show();
+          _lastPlay = _audio.playPcm(pending.takeBytes(), voice.rate);
+        }
+        if (pending.length > 0 && gen == _gen) {
+          show();
+          _lastPlay = _audio.playPcm(pending.takeBytes(), voice.rate);
+        }
+        return;
       } on ApiException catch (e) {
         // Sem a sua voz (falta amostra, identidade ou consentimento): segue com
         // a voz do Multua e diz por quê.
@@ -303,11 +348,15 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         );
       }
     }
+    final Uint8List wav;
     try {
-      return await widget.api.speak(sentence);
+      wav = await widget.api.speak(sentence);
     } catch (_) {
-      return null;
+      return;
     }
+    if (gen != _gen || _closed) return;
+    show();
+    _lastPlay = _audio.play(wav);
   }
 
   // Tela -----------------------------------------------------------------------

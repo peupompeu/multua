@@ -296,6 +296,9 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
       result(newTurn())
     case "play":
       play(args["path"] as? String ?? "", result: result)
+    case "playPcm":
+      let data = (args["data"] as? FlutterStandardTypedData)?.data ?? Data()
+      playPcm(data, rate: (args["rate"] as? NSNumber)?.doubleValue ?? 24000, result: result)
     case "stopPlaying":
       stopPlaying()
       result(nil)
@@ -401,19 +404,47 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
         return
       }
       try file.read(into: src)
-      let buffer = try convert(src)
-      let id = nextPlay
-      nextPlay += 1
-      waiting[id] = result
-      player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-        DispatchQueue.main.async {
-          if let r = self?.waiting.removeValue(forKey: id) { r(true) }
-        }
-      }
-      if !player.isPlaying { player.play() }
+      schedule(try convert(src), result: result)
     } catch {
       result(FlutterError(code: "play", message: error.localizedDescription, details: nil))
     }
+  }
+
+  /// Um pedaço de PCM 16 bits mono, como chega da voz em streaming.
+  private func playPcm(_ data: Data, rate: Double, result: @escaping FlutterResult) {
+    let n = data.count / 2
+    guard running, n > 0,
+          let fmt = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+          let src = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(n)),
+          let out = src.floatChannelData?[0]
+    else {
+      result(false)
+      return
+    }
+    src.frameLength = AVAudioFrameCount(n)
+    data.withUnsafeBytes { raw in
+      for i in 0..<n {
+        out[i] = Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32768
+      }
+    }
+    do {
+      schedule(try convert(src), result: result)
+    } catch {
+      result(FlutterError(code: "play", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  /// Põe o áudio na fila do player; responde quando ele acaba de tocar.
+  private func schedule(_ buffer: AVAudioPCMBuffer, result: @escaping FlutterResult) {
+    let id = nextPlay
+    nextPlay += 1
+    waiting[id] = result
+    player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+      DispatchQueue.main.async {
+        if let r = self?.waiting.removeValue(forKey: id) { r(true) }
+      }
+    }
+    if !player.isPlaying { player.play() }
   }
 
   private func convert(_ src: AVAudioPCMBuffer) throws -> AVAudioPCMBuffer {
