@@ -130,7 +130,10 @@ def _still_video(face: Image.Image, audio: Audio) -> bytes:
 
 
 def _device() -> str:
-    import torch
+    try:
+        import torch
+    except ImportError:  # só transcrição (faster-whisper) instalada: roda em CPU, sem torch
+        return "cpu"
 
     if torch.cuda.is_available():
         return "cuda"
