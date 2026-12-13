@@ -17,8 +17,10 @@ class LocalRuntime extends LocalRuntimeBase {
   LocalRuntime({http.Client? client}) : _http = client ?? http.Client();
   final http.Client _http;
 
+  // Não usar /releases/latest: a "latest" do llama.cpp pode ser uma release sem
+  // binários (a v1.1.1 só tem nightly-tag.txt); os builds saem nas bNNNNN.
   static const _releaseApi =
-      'https://api.github.com/repos/ggml-org/llama.cpp/releases/latest';
+      'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20';
   static const port = LocalRuntimeBase.port;
   static const url = LocalRuntimeBase.url;
 
@@ -109,19 +111,25 @@ class LocalRuntime extends LocalRuntimeBase {
     if (res.statusCode != 200) {
       throw 'não consegui consultar o llama.cpp no GitHub (${res.statusCode})';
     }
-    final rel = jsonDecode(res.body) as Map<String, dynamic>;
+    bool isMac(Map<String, dynamic> a) {
+      final n = a['name'] as String;
+      return n.contains('bin-macos-arm64') &&
+          (n.endsWith('.zip') || n.endsWith('.tar.gz'));
+    }
+
+    final rel = (jsonDecode(res.body) as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere(
+          (r) =>
+              r['draft'] != true &&
+              (r['assets'] as List).cast<Map<String, dynamic>>().any(isMac),
+          orElse: () =>
+              throw 'nenhuma release recente do llama.cpp tem build para Mac',
+        );
     final tag = rel['tag_name'] as String;
     final asset = (rel['assets'] as List)
         .cast<Map<String, dynamic>>()
-        .firstWhere(
-          (a) {
-            final n = a['name'] as String;
-            return n.contains('bin-macos-arm64') &&
-                (n.endsWith('.zip') || n.endsWith('.tar.gz'));
-          },
-          orElse: () =>
-              throw 'a release $tag do llama.cpp não tem build para Mac',
-        );
+        .firstWhere(isMac);
     final digest = (asset['digest'] as String?)?.replaceFirst('sha256:', '');
     final name = asset['name'] as String;
     final tmp = File('${_dir!.path}/$name.part');
