@@ -65,3 +65,11 @@ resource "google_project_iam_member" "build" {
   role    = each.value
   member  = "serviceAccount:${google_service_account.build.email}"
 }
+
+# Texto pelo Vertex AI (modelos abertos gerenciados).
+resource "google_project_iam_member" "api_vertex" {
+  count   = var.llm_vertex_model != "" ? 1 : 0
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.api.email}"
+}

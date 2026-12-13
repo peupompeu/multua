@@ -13,6 +13,7 @@ resource "google_project_service" "services" {
     "iam.googleapis.com",
     "cloudbuild.googleapis.com",
     "storage.googleapis.com",
+    "aiplatform.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false

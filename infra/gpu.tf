@@ -9,7 +9,7 @@
 # o modelo carregar (alguns minutos no LLM).
 
 resource "google_cloud_run_v2_service" "llm" {
-  count               = var.enable_gpu ? 1 : 0
+  count               = local.llm_on_gpu ? 1 : 0
   name                = "${local.name}-llm"
   location            = var.gpu_region
   ingress             = "INGRESS_TRAFFIC_ALL"
@@ -94,7 +94,7 @@ resource "google_cloud_run_v2_service" "llm" {
         initial_delay_seconds = 60
         period_seconds        = 10
         # Leitura eager dos pesos (~15 min no 35B) mais os CUDA graphs: até 31 min.
-        failure_threshold     = 180
+        failure_threshold = 180
       }
     }
   }
@@ -201,10 +201,10 @@ resource "google_cloud_run_v2_service" "inference" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "gpu_public" {
-  for_each = var.enable_gpu ? {
-    llm       = google_cloud_run_v2_service.llm[0].name
-    inference = google_cloud_run_v2_service.inference[0].name
-  } : {}
+  for_each = merge(
+    local.llm_on_gpu ? { llm = google_cloud_run_v2_service.llm[0].name } : {},
+    var.enable_gpu ? { inference = google_cloud_run_v2_service.inference[0].name } : {},
+  )
   name     = each.value
   location = var.gpu_region
   role     = "roles/run.invoker"

@@ -155,6 +155,18 @@ variable "llm_image" {
   default     = "vllm/vllm-openai:qwen4"
 }
 
+variable "llm_vertex_model" {
+  description = "Modelo aberto gerenciado do Vertex AI (pago por token, sem GPU nossa), ex.: google/gemma-4-26b-a4b-it-maas. Vazio = vLLM na nossa GPU."
+  type        = string
+  default     = ""
+}
+
+variable "llm_vertex_location" {
+  description = "Local do endpoint do Vertex (global ou uma região que tenha o modelo)"
+  type        = string
+  default     = "global"
+}
+
 variable "llm_tool_parser" {
   description = "--tool-call-parser do vLLM (qwen4 para o Qwen4, qwen3_coder para o Qwen3.5)"
   type        = string
