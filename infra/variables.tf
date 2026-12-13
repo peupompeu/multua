@@ -269,5 +269,5 @@ variable "budget_currency" {
 variable "email_from" {
   description = "Remetente dos emails (Resend). Use um endereço de um domínio verificado no Resend, ex.: \"Multua <conta@seudominio.com>\". O padrão onboarding@resend.dev só entrega para o email da própria conta do Resend."
   type        = string
-  default     = "Multua <onboarding@resend.dev>"
+  default     = "Multua <conta@mail.multua.com>"
 }

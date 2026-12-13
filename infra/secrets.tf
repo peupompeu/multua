@@ -95,9 +95,6 @@ locals {
     "microsoft-client-secret",
     "whatsapp-app-secret",
     "whatsapp-verify-token",
-    # Email transacional (recuperação de senha). Sem uma chave "re_..." real, o envio fica
-    # desligado. deploy/cloud.sh grava aqui o RESEND_API_KEY do seu Mac, se estiver definido.
-    "resend-api-key",
   ])
 }
 
@@ -140,4 +137,19 @@ resource "google_secret_manager_secret_version" "provider_placeholder" {
   lifecycle {
     ignore_changes = [secret_data]
   }
+}
+
+# Chave do Resend (email de recuperação de senha). O valor mora só no Secret Manager: o
+# Terraform cria o segredo mas nunca escreve versões, para não passar por cima da chave real.
+# Grave com:
+#   pbpaste | tr -d '\n' | gcloud secrets versions add multua-<env>-resend-api-key --data-file=-
+# Se o segredo já existir (criado à mão), deploy/cloud.sh o importa para o estado.
+# Sem uma chave "re_..." válida, a API sobe com a recuperação de senha desligada.
+resource "google_secret_manager_secret" "resend_api_key" {
+  secret_id = "${local.name}-resend-api-key"
+  labels    = local.labels
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.services]
 }

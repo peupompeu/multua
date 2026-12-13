@@ -36,7 +36,7 @@ locals {
     MICROSOFT_CLIENT_SECRET = google_secret_manager_secret.provider["microsoft-client-secret"].secret_id
     WHATSAPP_APP_SECRET     = google_secret_manager_secret.provider["whatsapp-app-secret"].secret_id
     WHATSAPP_VERIFY_TOKEN   = google_secret_manager_secret.provider["whatsapp-verify-token"].secret_id
-    RESEND_API_KEY          = google_secret_manager_secret.provider["resend-api-key"].secret_id
+    RESEND_API_KEY          = google_secret_manager_secret.resend_api_key.secret_id
   }
 
   cors_origins = concat(
