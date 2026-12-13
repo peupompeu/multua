@@ -324,7 +324,8 @@ class LiveAudio {
         };
       }).asBroadcastStream();
 
-  Future<void> start() => _m.invokeMethod('start');
+  /// Liga o microfone; true se o cancelamento de eco ficou ligado.
+  Future<bool> start() async => await _m.invokeMethod<bool>('start') ?? false;
 
   /// Fecha o turno e devolve o que a pessoa disse; já volta a ouvir.
   Future<String> next() async => await _m.invokeMethod<String>('next') ?? '';

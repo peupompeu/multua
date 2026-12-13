@@ -247,6 +247,7 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
   private let playFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
   private var attached = false
   private var running = false
+  private var echoCancel = false
 
   private let lock = NSLock()
   private var recognizer: SFSpeechRecognizer?
@@ -287,8 +288,7 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     switch call.method {
     case "start":
       do {
-        try start()
-        result(nil)
+        result(try start())
       } catch {
         result(FlutterError(code: "live", message: error.localizedDescription, details: nil))
       }
@@ -310,24 +310,49 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     }
   }
 
-  private func start() throws {
-    if running { return }
+  /// Liga o microfone. Devolve true se o cancelamento de eco ficou ligado.
+  private func start() throws -> Bool {
+    if running { return echoCancel }
     guard let rec = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR")), rec.isAvailable else {
       throw NSError(domain: "multua", code: 1, userInfo: [
         NSLocalizedDescriptionKey: "o reconhecimento de fala em português não está disponível neste Mac",
       ])
     }
     recognizer = rec
-    let input = engine.inputNode
     // Cancelamento de eco: o que sai pelo alto-falante (a voz do clone) é tirado
-    // do microfone, e a pessoa pode interromper falando por cima.
-    try? input.setVoiceProcessingEnabled(true)
+    // do microfone, e a pessoa pode interromper falando por cima. Em alguns
+    // aparelhos (fone Bluetooth, entrada e saída com taxas diferentes) o macOS
+    // recusa (erro -10875); aí liga sem ele.
+    do {
+      try startEngine(voiceProcessing: true)
+      echoCancel = true
+    } catch {
+      resetEngine()
+      try startEngine(voiceProcessing: false)
+      echoCancel = false
+    }
+    running = true
+    _ = newTurn()
+    return echoCancel
+  }
+
+  private func startEngine(voiceProcessing: Bool) throws {
+    let input = engine.inputNode
+    if input.isVoiceProcessingEnabled != voiceProcessing {
+      try input.setVoiceProcessingEnabled(voiceProcessing)
+    }
+    _ = engine.mainMixerNode  // garante a saída no grafo antes de ligar
     if !attached {
       engine.attach(player)
       engine.connect(player, to: engine.mainMixerNode, format: playFormat)
       attached = true
     }
     let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      throw NSError(domain: "multua", code: 4, userInfo: [
+        NSLocalizedDescriptionKey: "nenhum microfone disponível",
+      ])
+    }
     input.removeTap(onBus: 0)
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
       guard let self else { return }
@@ -347,8 +372,13 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     engine.prepare()
     try engine.start()
     player.play()
-    running = true
-    _ = newTurn()
+  }
+
+  private func resetEngine() {
+    engine.inputNode.removeTap(onBus: 0)
+    if engine.isRunning { engine.stop() }
+    try? engine.inputNode.setVoiceProcessingEnabled(false)
+    engine.reset()
   }
 
   /// Fecha o turno atual (devolve o que a pessoa disse) e já começa a ouvir o próximo.

@@ -92,6 +92,10 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
   double _level = 0;
   bool _closed = false;
   bool _ownVoice = true;
+
+  /// Sem cancelamento de eco o microfone ouve o alto-falante: enquanto o clone
+  /// fala, o que chega é ignorado (com fone dá para interromper).
+  bool _echoCancel = true;
   Duration? _latency;
   int _measured = -1;
 
@@ -140,7 +144,10 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         _conversation = await widget.api.newConversation();
       }
       _sub = _audio.events.listen(_onEvent);
-      await _audio.start();
+      _echoCancel = await _audio.start();
+      if (!_echoCancel) {
+        _voiceNote = 'Este Mac não aceitou o cancelamento de eco; para interromper o clone, use fone.';
+      }
       _tick = Timer.periodic(
         const Duration(milliseconds: 120),
         (_) => _check(),
@@ -166,6 +173,8 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         break; // o reconhecimento recomeça sozinho
       case SpeechPartial(:final text):
         if (text.trim().isEmpty || text == _heard) return;
+        // Sem cancelamento de eco, o que se ouve enquanto o clone fala é ele mesmo.
+        if (!_echoCancel && _phase == _Phase.speaking) return;
         _lastChange = DateTime.now();
         _set(() => _heard = text);
         // Falou por cima: o clone cala e escuta.
@@ -270,6 +279,11 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     // Quando o último pedaço terminar de tocar, volta a ouvir.
     _chain = _chain.then((_) async {
       await _lastPlay;
+      // Sem cancelamento de eco o reconhecimento ouviu o próprio clone: descarta.
+      if (!_echoCancel && gen == _gen) {
+        await _audio.next();
+        _heard = '';
+      }
       if (gen == _gen && _phase != _Phase.listening) {
         _set(() {
           _phase = _Phase.listening;
