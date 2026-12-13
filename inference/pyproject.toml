@@ -30,6 +30,21 @@ models = [
   # (instalado à parte: brew install espeak-ng / apt install espeak-ng).
   "kokoro>=0.9",
 ]
+# Imagem da GPU na nuvem (inference/Dockerfile). Os mesmos modelos, mas a voz clonada
+# vai pelo faster-qwen3-tts (CUDA graphs, MIT), que pede transformers 5; por isso o
+# qwen-tts entra na versão qwen-tts-hf (mesmo pacote qwen_tts, portado para o transformers 5).
+gpu = [
+  "torch>=2.7",
+  "faster-qwen3-tts>=0.5.4",
+  "qwen-tts-hf>=0.1.1.post1",
+  "diffusers @ git+https://github.com/huggingface/diffusers.git",
+  "transformers>=5.15.1,<6",
+  "accelerate>=1.0",
+  "faster-whisper>=1.1",
+  "face-recognition>=1.3",
+  "kokoro>=0.9",
+  "huggingface-hub>=1.5",
+]
 # Voz clonada ao vivo no Mac (Apple Silicon): Qwen3-TTS em MLX.
 mac = ["mlx-audio; sys_platform == 'darwin' and platform_machine == 'arm64'", "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 # Limpa o chiado das referências de voz (o modelo copia o ruído). DeepFilterNet

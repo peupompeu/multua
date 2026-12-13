@@ -20,7 +20,27 @@ Ressalvas:
 - A API também escala a zero, então os conectores que dependem de consulta periódica (o worker dentro da API) só rodam enquanto houver uso. Webhooks (Slack, WhatsApp) acordam a API normalmente.
 - Em prod com uso contínuo, `api_min_instances = 1` e `database = "cloudsql"` tiram a partida a frio, ao custo de ficarem ligados 24 h.
 
-## Primeiro deploy
+## Deploy em um comando
+
+```bash
+export NEON_API_KEY=...          # console.neon.tech > Settings > API keys
+gcloud auth login && gcloud auth application-default login
+deploy/cloud.sh                  # PROJECT=multua ENVIRONMENT=dev por padrão
+```
+
+O script cria o bucket de estado, sobe o básico, copia os pesos dos modelos para um bucket na região da GPU (job `multua-<env>-prefetch`), faz o build das imagens no Cloud Build e aplica tudo. Pode rodar de novo a cada versão nova. No fim mostra o comando para compilar o app do Mac apontando para a nuvem (`--dart-define=API_URL=...`); compilado assim, o app usa o texto, a transcrição e a voz da GPU em vez dos modelos do Mac.
+
+### Ligação de voz na GPU
+
+| Etapa | Onde | Modelo |
+|---|---|---|
+| Transcrição | inferência (L4) | Whisper large-v3 turbo (faster-whisper, fp16) |
+| Texto | vLLM (RTX PRO 6000) | Qwen4 35B-A3B FP8 |
+| Voz clonada | inferência (L4) | Qwen3-TTS 1.7B Base com CUDA graphs (faster-qwen3-tts), em trechos de ~0,33 s |
+
+Os pesos ficam no bucket `<projeto>-multua-<env>-models`, montado em `/models` nos dois serviços, e a imagem da inferência fica no registro da região da GPU: assim a partida a frio não baixa nada do Hugging Face. `live_tts_model` troca a voz para o 0.6B se a latência pedir.
+
+## Passo a passo manual
 
 ```bash
 cd infra

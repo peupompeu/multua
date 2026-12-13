@@ -47,3 +47,21 @@ resource "google_secret_manager_secret_iam_member" "gpu_secrets" {
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.gpu[0].email}"
 }
+
+# Cloud Build com conta própria (projetos novos não dão permissão à conta padrão).
+# Usada por deploy/cloud.sh: gcloud builds submit --service-account=...
+resource "google_service_account" "build" {
+  account_id   = "${local.name}-build"
+  display_name = "Multua build de imagens (${var.environment})"
+}
+
+resource "google_project_iam_member" "build" {
+  for_each = toset([
+    "roles/artifactregistry.writer",
+    "roles/logging.logWriter",
+    "roles/storage.objectViewer",
+  ])
+  project = var.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.build.email}"
+}

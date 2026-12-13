@@ -167,6 +167,22 @@ variable "inference_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "live_tts_model" {
+  description = "Voz clonada da ligação na GPU. O 1.7B copia melhor a entonação; o 0.6B responde um pouco antes."
+  type        = string
+  default     = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+}
+
+variable "models_to_prefetch" {
+  description = "Repositórios do Hugging Face que o job de prefetch copia para o bucket de modelos"
+  type        = list(string)
+  default = [
+    "Qwen/Qwen4-35B-A3B-FP8",
+    "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+  ]
+}
+
 variable "gpu_max_instances" {
   description = "Máximo de instâncias por serviço com GPU (limitado pela cota de GPU do projeto)"
   type        = number

@@ -60,3 +60,16 @@ output "database" {
     project  = var.project_id
   }
 }
+
+output "build_service_account" {
+  value = google_service_account.build.id
+}
+
+output "prefetch_job" {
+  description = "Copia os pesos para o bucket: gcloud run jobs execute <este nome> --region <gpu_region> --wait"
+  value       = google_cloud_run_v2_job.prefetch.name
+}
+
+output "models_bucket" {
+  value = google_storage_bucket.models.name
+}

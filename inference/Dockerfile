@@ -1,11 +1,11 @@
-# Serviço de inferência com GPU (Cloud Run L4). Os pesos dos modelos são baixados do
-# Hugging Face na primeira chamada de cada modalidade.
+# Serviço de inferência com GPU (Cloud Run L4). Os pesos ficam num bucket do GCS montado
+# em /models (veja infra/models.tf); sem o bucket, são baixados do Hugging Face na subida.
 FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 PYTHONUNBUFFERED=1 \
     HF_HOME=/models PORT=8080 MULTUA_BACKEND=models
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-venv python3-pip python3-dev build-essential cmake ffmpeg git libsndfile1 sox \
+      python3 python3-venv python3-pip python3-dev build-essential cmake ffmpeg git libsndfile1 sox espeak-ng \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /venv
 ENV PATH=/venv/bin:$PATH
@@ -16,7 +16,7 @@ COPY multua_inference ./multua_inference
 # WITH_MODELS=0 gera uma imagem leve só com o backend stub (desenvolvimento).
 ARG WITH_MODELS=1
 RUN if [ "$WITH_MODELS" = "1" ]; then \
-      pip install torch --index-url https://download.pytorch.org/whl/cu128 && pip install '.[models]' ; \
+      pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128 && pip install '.[gpu]' ; \
     else pip install . ; fi
 
 # MuseTalk (MIT) para vídeo com sincronia labial. Opcional porque as dependências
