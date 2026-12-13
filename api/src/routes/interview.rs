@@ -170,8 +170,20 @@ pub async fn accept_all(st: &AppState, user_id: Uuid, clone_id: Uuid) -> AppResu
         .execute(&mut *tx)
         .await?;
     }
+    sqlx::query("UPDATE clones SET privacy_consented_at = COALESCE(privacy_consented_at, now()) WHERE id = $1")
+        .bind(clone_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// A mesma autorização única, para quem já tem clone (Privacidade, "Autorizar tudo").
+pub async fn privacy(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Value>> {
+    let c = super::clone::require_clone(&st, u.id).await?;
+    accept_all(&st, u.id, c.id).await?;
+    auth::audit(&st.db, Some(u.id), "privacy.accept_all", Some(c.id.to_string()), json!({})).await;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]

@@ -21,6 +21,7 @@ pub struct Clone {
     pub persona_updated_at: Option<DateTime<Utc>>,
     pub status: String,
     pub onboarded_at: Option<DateTime<Utc>>,
+    pub privacy_consented_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -33,7 +34,7 @@ pub struct Sample {
     pub created_at: DateTime<Utc>,
 }
 
-pub const CLONE_COLS: &str = "id, owner_id, display_name, bio, questionnaire, persona, persona_updated_at, status, onboarded_at, created_at, updated_at";
+pub const CLONE_COLS: &str = "id, owner_id, display_name, bio, questionnaire, persona, persona_updated_at, status, onboarded_at, privacy_consented_at, created_at, updated_at";
 
 pub async fn find_clone_of(st: &AppState, owner: Uuid) -> AppResult<Option<Clone>> {
     Ok(sqlx::query_as(&format!("SELECT {CLONE_COLS} FROM clones WHERE owner_id = $1"))

@@ -45,6 +45,7 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/conversations", get(chat::list_conversations).post(chat::create_conversation))
         .route("/conversations/{id}/messages", get(chat::list_messages).post(chat::send_message))
         // Consentimento e mídia
+        .route("/clone/privacy", post(interview::privacy))
         .route("/clone/consents", get(consent::list).post(consent::grant))
         .route("/clone/consents/{modality}", delete(consent::revoke))
         .route("/clone/media", get(media::list).post(media::generate))

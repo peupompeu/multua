@@ -343,7 +343,7 @@ class _TrainScreenState extends State<TrainScreen> {
     return PageBody(
       children: [
         const PageHeader(
-          eyebrow: 'Aprender',
+          eyebrow: 'Sua voz',
           title: 'Ele aprende enquanto você vive',
           lead: 'Você não precisa escrever nada para o clone. Ligue as fontes e ele absorve, em silêncio, o que você já manda, fala e mostra. Cada fonte pode ser desligada ou esquecida.',
         ),

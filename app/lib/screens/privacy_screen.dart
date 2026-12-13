@@ -142,6 +142,31 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
           lead: 'Você autorizou tudo no começo. Aqui desliga o que quiser, quando quiser. Tudo fica registrado.',
         ),
         const SizedBox(height: 28),
+        if (_data != null && _data!['privacy_consented_at'] == null) ...[
+          Panel(
+            padding: const EdgeInsets.all(22),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Uma autorização só libera tudo: sua voz, seu rosto, sua letra e as mensagens que você envia. Depois você desliga o que quiser aqui.',
+                    style: TextStyle(color: MultuaColors.muted, height: 1.45),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                SizedBox(
+                  width: 170,
+                  child: FilledButton(
+                    onPressed: () =>
+                        _run(widget.api.acceptPrivacy, 'Tudo autorizado.'),
+                    child: const Text('Autorizar tudo'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         Reveal(
           index: 1,
           child: Panel(
@@ -274,7 +299,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
             child: Panel(
               eyebrow:
                   '${_sources.where((s) => s.enabled).length} de ${_sources.length}',
-              title: 'Aprender com você',
+              title: 'Sua voz',
               padding: EdgeInsets.zero,
               child: Column(
                 children: [

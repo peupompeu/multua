@@ -140,7 +140,17 @@ pub async fn is_enabled(st: &AppState, clone_id: Uuid, source: &str) -> AppResul
         .bind(source)
         .fetch_optional(&st.db)
         .await?;
-    Ok(row.map(|r| r.0).unwrap_or(def.default_on))
+    if let Some((enabled,)) = row {
+        return Ok(enabled);
+    }
+    Ok(def.default_on || privacy_accepted(st, clone_id).await?)
+}
+
+/// A pessoa deu a autorização única do onboarding? Então tudo vale por padrão.
+pub async fn privacy_accepted(st: &AppState, clone_id: Uuid) -> AppResult<bool> {
+    let r: Option<(Option<chrono::DateTime<chrono::Utc>>,)> =
+        sqlx::query_as("SELECT privacy_consented_at FROM clones WHERE id = $1").bind(clone_id).fetch_optional(&st.db).await?;
+    Ok(matches!(r, Some((Some(_),))))
 }
 
 pub struct Item {

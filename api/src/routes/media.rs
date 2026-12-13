@@ -260,7 +260,7 @@ pub async fn add_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Js
     if b.kind == "handwriting" || b.kind == "paper" {
         // Amostra de letra só com a fonte "Letra à mão" ligada (consentimento próprio).
         if !crate::absorb::is_enabled(&st, c.id, "handwriting").await? {
-            return Err(AppError::PolicyBlocked(vec!["ligue \"Letra à mão\" em Aprender e aceite o termo antes de enviar páginas".into()]));
+            return Err(AppError::PolicyBlocked(vec!["ligue \"Letra à mão\" em Privacidade antes de enviar páginas".into()]));
         }
         source = "handwriting";
     }

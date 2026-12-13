@@ -20,7 +20,7 @@ import 'widgets/ui.dart';
 
 enum Section {
   today('Hoje', Icons.radio_button_unchecked),
-  train('Aprender', Icons.graphic_eq),
+  train('Sua voz', Icons.graphic_eq),
   chat('Conversar', Icons.chat_bubble_outline),
   approvals('Aprovações', Icons.done_all),
   channels('Canais', Icons.hub_outlined),

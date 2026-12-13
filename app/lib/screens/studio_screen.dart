@@ -311,7 +311,7 @@ class _StudioScreenState extends State<StudioScreen> {
                   const SizedBox(height: 8),
                   Text(
                     handwritingPages == 0
-                        ? 'Antes, adicione uma página escrita por você em Aprender, Letra.'
+                        ? 'Antes, adicione uma página escrita por você em Sua voz, Letra.'
                         : 'Usa ${plural(handwritingPages, 'página sua', 'páginas suas')}. Assinaturas não são geradas.',
                     style: const TextStyle(
                       color: MultuaColors.dim,

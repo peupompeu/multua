@@ -553,8 +553,8 @@ class _PrivacyCard extends StatelessWidget {
   static const _items = [
     (
       Icons.graphic_eq,
-      'Aprender com você',
-      'Sua voz, seu rosto, sua letra e as mensagens que você envia.',
+      'Sua voz',
+      'Seu jeito de falar, seu rosto, sua letra e as mensagens que você envia.',
     ),
     (
       Icons.auto_awesome_outlined,

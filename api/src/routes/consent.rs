@@ -31,6 +31,7 @@ pub async fn list(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResul
     Ok(Json(json!({
         "current_terms_version": st.config.consent_terms_version,
         "identity_status": u.identity_status,
+        "privacy_consented_at": c.privacy_consented_at,
         "consents": consents,
     })))
 }

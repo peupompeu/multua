@@ -218,6 +218,7 @@ class Api {
   }
 
   // Consentimento, identidade e mídia
+  Future<void> acceptPrivacy() => _send('POST', '/clone/privacy');
   Future<Map<String, dynamic>> consents() async =>
       await _send('GET', '/clone/consents');
   Future<void> grantConsent(String modality, String termsVersion) => _send(

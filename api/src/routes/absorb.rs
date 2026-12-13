@@ -54,6 +54,7 @@ pub async fn list(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResul
     .fetch_one(&st.db)
     .await?;
 
+    let privacy = c.privacy_consented_at.is_some();
     let sources: Vec<Value> = SOURCES
         .iter()
         .map(|s| {
@@ -64,7 +65,7 @@ pub async fn list(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResul
             json!({
                 "id": s.id, "group": s.group, "name": s.name, "detail": s.detail, "runs_on": s.runs_on,
                 "channel": s.channel, "biometric": s.biometric, "available": available,
-                "enabled": available && row.map(|r| r.enabled).unwrap_or(s.default_on),
+                "enabled": available && row.map(|r| r.enabled).unwrap_or(s.default_on || privacy),
                 "consented_at": row.and_then(|r| r.consented_at),
                 "samples": samples, "media": media,
                 "last_run_at": row.and_then(|r| r.last_run_at),
