@@ -96,6 +96,9 @@ class VoiceIn(BaseModel):
     ref_audio_b64: str
     ref_text: str | None = None
     clone_id: str | None = None
+    # Nome de quem é a voz, quando não é a do dono do clone (voz de terceiro
+    # com consentimento gravado). Vai na marca do arquivo.
+    voice_owner: str | None = Field(default=None, max_length=80)
 
 
 class ImageIn(BaseModel):
@@ -145,6 +148,7 @@ class LiveSayIn(BaseModel):
     # Vários trechos de referência, já na ordem de preferência.
     refs: list[RefClip] = Field(default_factory=list, max_length=8)
     clone_id: str | None = None
+    voice_owner: str | None = Field(default=None, max_length=80)
     language: str = "Portuguese"
 
 
@@ -185,7 +189,7 @@ async def live_say(body: LiveSayIn) -> Out:
     vir na primeira frase de cada voice_key; sem ela e sem cache, responde 409."""
     _remember(body)
     audio = await run_in_threadpool(live.say, body.voice_key, body.text, body.language)
-    return Out(mime="audio/wav", data_b64=b64(marking.mark_wav(audio.wav_bytes(), body.clone_id)))
+    return Out(mime="audio/wav", data_b64=b64(marking.mark_wav(audio.wav_bytes(), body.clone_id, body.voice_owner)))
 
 
 @app.post("/v1/voice", dependencies=[Depends(auth)])
@@ -194,12 +198,13 @@ async def voice(body: VoiceIn) -> Out:
     if live.engine in ("mlx", "cuda"):
         # qwen-tts (torch) não convive com o transformers do mlx-audio; no Mac a voz vai pelo MLX.
         # Na GPU o motor da ligação já está carregado: não vale ocupar memória com um segundo modelo.
-        key = f"estudio:{body.clone_id or hash(body.ref_audio_b64)}"
+        # Uma chave por voz: a do dono e a de cada pessoa cadastrada não se misturam.
+        key = f"estudio:{body.clone_id or hash(body.ref_audio_b64)}:{body.voice_owner or 'dono'}"
         live.remember(key, ref, body.ref_text)
         audio = await run_in_threadpool(live.say, key, body.text, body.language)
     else:
         audio = await run_in_threadpool(backend.voice, body.text, body.language, ref, body.ref_text)
-    return Out(mime="audio/wav", data_b64=b64(marking.mark_wav(audio.wav_bytes(), body.clone_id)))
+    return Out(mime="audio/wav", data_b64=b64(marking.mark_wav(audio.wav_bytes(), body.clone_id, body.voice_owner)))
 
 
 @app.post("/v1/image", dependencies=[Depends(auth)])

@@ -14,6 +14,7 @@ mod integrations;
 mod interview;
 mod live;
 mod media;
+mod voices;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -46,6 +47,11 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/voice", post(absorb::voice))
         .route("/clone/face/scan", post(absorb::face_scan))
         .route("/clone/face/photos", post(absorb::face_photos))
+        // Vozes de outras pessoas (com o consentimento gravado por elas)
+        .route("/clone/voices", get(voices::list).post(voices::create))
+        .route("/clone/voices/{id}", delete(voices::remove))
+        .route("/clone/voices/{id}/script", get(voices::script))
+        .route("/clone/voices/{id}/samples", post(voices::add_sample))
         // Conversas
         .route("/clone/conversations", get(chat::list_conversations).post(chat::create_conversation))
         .route("/conversations/{id}/messages", get(chat::list_messages).post(chat::send_message))
@@ -81,5 +87,7 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/media-jobs", get(admin::list_media_jobs))
         .route("/admin/audit", get(admin::list_audit))
         .route("/admin/integrations", get(admin::list_integrations))
+        .route("/admin/voice-profiles", get(admin::list_voice_profiles))
+        .route("/admin/voice-profiles/{id}/consent-audio", get(admin::voice_consent_audio))
         .with_state(state)
 }

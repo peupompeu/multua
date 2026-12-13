@@ -161,6 +161,7 @@ impl Inference {
         clone_id: &str,
         refs: &[Reference],
         options: &serde_json::Value,
+        voice_owner: Option<&str>,
     ) -> anyhow::Result<Output> {
         use base64::Engine;
         let b64 = |d: &[u8]| base64::engine::general_purpose::STANDARD.encode(d);
@@ -171,6 +172,7 @@ impl Inference {
                 let v = voice.ok_or_else(|| anyhow::anyhow!("sem amostra de voz"))?;
                 ("/v1/voice", serde_json::json!({
                     "text": prompt, "ref_audio_b64": b64(&v.data), "ref_text": v.transcript, "clone_id": clone_id,
+                    "voice_owner": voice_owner,
                 }))
             }
             Modality::Image => ("/v1/image", serde_json::json!({
@@ -283,10 +285,12 @@ impl Inference {
         voice_key: &str,
         reference: Option<&[(&[u8], Option<&str>)]>,
         clone_id: &str,
+        voice_owner: Option<&str>,
     ) -> anyhow::Result<Option<Vec<u8>>> {
         use base64::Engine;
         let b64 = base64::engine::general_purpose::STANDARD;
-        let mut body = serde_json::json!({ "text": text, "voice_key": voice_key, "clone_id": clone_id });
+        let mut body =
+            serde_json::json!({ "text": text, "voice_key": voice_key, "clone_id": clone_id, "voice_owner": voice_owner });
         if let Some(refs) = reference {
             body["refs"] = refs
                 .iter()
@@ -318,9 +322,11 @@ impl Inference {
         voice_key: &str,
         reference: Option<&[(&[u8], Option<&str>)]>,
         clone_id: &str,
+        voice_owner: Option<&str>,
     ) -> anyhow::Result<Option<reqwest::Response>> {
         use base64::Engine;
-        let mut body = serde_json::json!({ "text": text, "voice_key": voice_key, "clone_id": clone_id });
+        let mut body =
+            serde_json::json!({ "text": text, "voice_key": voice_key, "clone_id": clone_id, "voice_owner": voice_owner });
         if let Some(refs) = reference {
             let b64 = base64::engine::general_purpose::STANDARD;
             body["refs"] = refs

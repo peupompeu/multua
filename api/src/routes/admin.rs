@@ -288,3 +288,61 @@ pub async fn list_integrations(State(st): State<AppState>, _a: AdminUser, Query(
         .await?,
     ))
 }
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct VoiceProfileRow {
+    pub id: Uuid,
+    pub owner_email: String,
+    pub name: String,
+    pub relation: String,
+    pub status: String,
+    pub consent_text: String,
+    pub consent_transcript: Option<String>,
+    pub consent_score: Option<f32>,
+    pub consented_at: Option<DateTime<Utc>>,
+    pub has_consent_audio: bool,
+    pub clips: i64,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Vozes de outras pessoas cadastradas nas contas, com o registro do consentimento.
+pub async fn list_voice_profiles(
+    State(st): State<AppState>,
+    _a: AdminUser,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Json<Vec<VoiceProfileRow>>> {
+    Ok(Json(
+        sqlx::query_as(
+            "SELECT p.id, u.email AS owner_email, p.name, p.relation, p.status, p.consent_text, p.consent_transcript,
+                    p.consent_score, p.consented_at, p.consent_audio IS NOT NULL AS has_consent_audio,
+                    (SELECT count(*) FROM voice_profile_samples s WHERE s.profile_id = p.id) AS clips,
+                    p.revoked_at, p.created_at
+             FROM voice_profiles p JOIN users u ON u.id = p.owner_id
+             ORDER BY p.created_at DESC LIMIT $1 OFFSET $2",
+        )
+        .bind(q.limit())
+        .bind(q.offset())
+        .fetch_all(&st.db)
+        .await?,
+    ))
+}
+
+/// Áudio do consentimento, para conferir que é a própria pessoa lendo.
+pub async fn voice_consent_audio(
+    State(st): State<AppState>,
+    a: AdminUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<axum::response::Response> {
+    let row: Option<(Option<Vec<u8>>,)> =
+        sqlx::query_as("SELECT consent_audio FROM voice_profiles WHERE id = $1").bind(id).fetch_optional(&st.db).await?;
+    let Some((Some(data),)) = row else {
+        return Err(AppError::NotFound);
+    };
+    auth::audit(&st.db, Some(a.0.id), "admin.voice_consent_listen", Some(id.to_string()), serde_json::json!({})).await;
+    axum::response::Response::builder()
+        .header(axum::http::header::CONTENT_TYPE, "audio/wav")
+        .header(axum::http::header::CACHE_CONTROL, "private, no-store")
+        .body(axum::body::Body::from(data))
+        .map_err(|e| AppError::Other(e.into()))
+}

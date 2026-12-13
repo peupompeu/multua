@@ -40,6 +40,13 @@ def test_voice_is_marked():
     assert sr == 24000 and len(audio) > 0
 
 
+def test_third_party_voice_is_marked_as_in_app_demo():
+    r = client.post("/v1/voice", json={"text": "oi", "ref_audio_b64": wav_b64(), "clone_id": "c1", "voice_owner": "Ana Souza"})
+    assert r.status_code == 200
+    data = base64.b64decode(r.json()["data_b64"])
+    assert "Ana Souza".encode() in data and b'"scope": "in_app_demo"' in data
+
+
 def test_image_is_marked():
     r = client.post("/v1/image", json={"prompt": "eu na praia", "ref_images_b64": [png_b64()], "width": 256, "height": 256, "clone_id": "c1"})
     assert r.status_code == 200
