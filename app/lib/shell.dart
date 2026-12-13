@@ -45,6 +45,7 @@ class Shell extends StatefulWidget {
     required this.clone,
     required this.onLogout,
     required this.onChanged,
+    required this.onWhere,
   });
   final Api api;
   final LocalLlm local;
@@ -52,6 +53,7 @@ class Shell extends StatefulWidget {
   final CloneProfile clone;
   final VoidCallback onLogout;
   final Future<void> Function() onChanged;
+  final ValueChanged<RunWhere> onWhere;
 
   @override
   State<Shell> createState() => _ShellState();
@@ -141,6 +143,7 @@ class _ShellState extends State<Shell> {
         local: widget.local,
         user: widget.user,
         onLogout: widget.onLogout,
+        onWhere: widget.onWhere,
       ),
     };
   }

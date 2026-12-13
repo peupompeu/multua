@@ -380,7 +380,8 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         final voice = await widget.api.liveStream(sentence);
         final pending = BytesBuilder(copy: false);
         // Segura ~0,3 s no começo de cada frase para não picotar.
-        final preroll = (voice.rate * 2 * 0.3).round();
+        // Na nuvem a voz sai com pouca folga (RTF 0,7 a 1,0): segura mais antes de tocar.
+        final preroll = (voice.rate * 2 * (apiInCloud ? 0.5 : 0.3)).round();
         var started = false;
         int? odd;
         await for (var chunk in voice.chunks) {

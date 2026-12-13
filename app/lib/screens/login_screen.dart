@@ -3,11 +3,20 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../theme.dart';
 import '../widgets/line_field.dart';
+import '../widgets/where_picker.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.api, required this.onLoggedIn});
+  const LoginScreen({
+    super.key,
+    required this.api,
+    required this.onLoggedIn,
+    this.onWhere,
+  });
   final Api api;
   final VoidCallback onLoggedIn;
+
+  /// Trocou entre Mac e nuvem (só no Mac).
+  final ValueChanged<RunWhere>? onWhere;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -86,6 +95,25 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 32),
+                    if (Where.canChoose && widget.onWhere != null) ...[
+                      WherePicker(
+                        value: Where.current,
+                        onChanged: (w) {
+                          setState(() => _error = null);
+                          widget.onWhere!(w);
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        WherePicker.explain(Where.current),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: MultuaColors.dim,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                    ],
                     if (_signup) ...[
                       TextField(
                         controller: _name,

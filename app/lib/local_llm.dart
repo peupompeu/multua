@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'api.dart' show ChatStreamEvent, ChatDelta, ChatDone, ChatError, apiInCloud;
+import 'api.dart'
+    show ChatStreamEvent, ChatDelta, ChatDone, ChatError, apiInCloud;
 import 'local_runtime.dart';
 import 'sse.dart';
 
@@ -29,8 +30,8 @@ class LocalLlm {
   static bool get onMac =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
-  /// Compilado para a nuvem (API_URL remota), o texto vem da GPU de lá por padrão.
-  bool get enabled => _prefs.getBool(_enabledKey) ?? (onMac && !apiInCloud);
+  /// Rodando na nuvem, o texto vem da GPU de lá; neste Mac, do modelo daqui.
+  bool get enabled => !apiInCloud && (_prefs.getBool(_enabledKey) ?? onMac);
   set enabled(bool v) {
     _prefs.setBool(_enabledKey, v);
     if (v && embedded) runtime.ensure();
