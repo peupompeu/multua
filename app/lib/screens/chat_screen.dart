@@ -6,6 +6,7 @@ import '../api.dart';
 import '../local_llm.dart';
 import '../native/native.dart';
 import 'live_call_screen.dart';
+import 'voices_panel.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/presence.dart';
@@ -111,7 +112,14 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// Conversa por voz, em tempo real, com o clone falando na sua voz.
+  /// Com vozes de amigos ou família prontas, pergunta antes com qual ligar.
   Future<void> _call() async {
+    final choice = await pickVoice(
+      context,
+      widget.api,
+      ownName: widget.clone.displayName,
+    );
+    if (choice == null || !mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
@@ -119,6 +127,7 @@ class _ChatScreenState extends State<ChatScreen> {
           api: widget.api,
           local: widget.local,
           clone: widget.clone,
+          voice: choice.profile,
         ),
       ),
     );

@@ -178,6 +178,7 @@ class MediaJob {
     this.error,
     this.report,
     this.options = const {},
+    this.voiceName,
   });
   final String id;
   final String modality;
@@ -190,6 +191,9 @@ class MediaJob {
   /// Letra à mão: caracteres improvisados, amostras escassas e a comparação.
   final Map<String, dynamic>? report;
   final Map<String, dynamic> options;
+
+  /// Nome de quem é a voz, quando o áudio foi gerado com a voz de outra pessoa.
+  final String? voiceName;
   bool get pending => status == 'queued' || status == 'running';
   factory MediaJob.fromJson(Map<String, dynamic> j) => MediaJob(
     id: j['id'],
@@ -201,6 +205,7 @@ class MediaJob {
     createdAt: _date(j['created_at'])!,
     report: (j['report'] as Map?)?.cast<String, dynamic>(),
     options: (j['options'] as Map?)?.cast<String, dynamic>() ?? const {},
+    voiceName: j['voice_name'],
   );
 }
 
@@ -291,7 +296,43 @@ class ReadingPhrase {
   ReadingPhrase.fromJson(Map<String, dynamic> j)
     : id = j['id'],
       text = j['text'],
-      done = j['done'] == true;
+      done = j['done'] == true,
+      consent = j['consent'] == true;
   final String id, text;
   final bool done;
+
+  /// A frase de consentimento que a dona da voz lê (vozes de outras pessoas).
+  final bool consent;
+}
+
+/// Voz de outra pessoa (amigo, namorada, família) cadastrada na conta. Só fica
+/// ativa depois que a própria pessoa grava o consentimento, e só serve dentro
+/// do app: ligação com o clone e áudios do Estúdio.
+class VoiceProfile {
+  VoiceProfile.fromJson(Map<String, dynamic> j)
+    : id = j['id'],
+      name = j['name'],
+      relation = j['relation'] ?? 'amigo',
+      status = j['status'],
+      consentText = j['consent_text'] ?? '',
+      consentedAt = _date(j['consented_at']),
+      clips = (j['clips'] as num?)?.toInt() ?? 0,
+      seconds = (j['seconds'] as num?)?.toDouble() ?? 0;
+  final String id, name, relation, status, consentText;
+  final DateTime? consentedAt;
+  final int clips;
+  final double seconds;
+
+  bool get active => status == 'active';
+  bool get consented => consentedAt != null;
+  String get firstName => name.split(' ').first;
+
+  String get relationLabel => switch (relation) {
+    'namorada' => 'Namorada',
+    'namorado' => 'Namorado',
+    'familia' => 'Família',
+    'colega' => 'Colega',
+    'outro' => 'Outra pessoa',
+    _ => 'Amigo',
+  };
 }

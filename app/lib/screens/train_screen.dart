@@ -9,6 +9,7 @@ import '../widgets/presence.dart';
 import '../widgets/ui.dart';
 import 'absorb_dialogs.dart';
 import 'handwriting_dialogs.dart';
+import 'voices_panel.dart';
 
 /// Recursos do Mac aparecem também na prévia web quando compilada com
 /// --dart-define=MULTUA_PREVIEW_MAC=true (só para revisar o layout).
@@ -398,10 +399,17 @@ class _TrainScreenState extends State<TrainScreen> {
                 ),
               ],
             );
+            final voices = VoicesPanel(api: widget.api);
             if (c.maxWidth < 860) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [left, const SizedBox(height: 16), portrait],
+                children: [
+                  left,
+                  const SizedBox(height: 16),
+                  portrait,
+                  const SizedBox(height: 16),
+                  voices,
+                ],
               );
             }
             return Row(
@@ -409,7 +417,17 @@ class _TrainScreenState extends State<TrainScreen> {
               children: [
                 Expanded(flex: 3, child: left),
                 const SizedBox(width: 16),
-                Expanded(flex: 2, child: Reveal(index: 2, child: portrait)),
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Reveal(index: 2, child: portrait),
+                      const SizedBox(height: 16),
+                      Reveal(index: 3, child: voices),
+                    ],
+                  ),
+                ),
               ],
             );
           },
