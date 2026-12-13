@@ -126,7 +126,7 @@ VOICES = {"pf_dora", "pm_alex", "pm_santa"}
 
 # Grafia só para a fala: o acento põe a força na sílaba certa (MUL-tua), sem
 # mudar o texto mostrado na tela.
-LEXICON = {"multua": "Múltua"}
+LEXICON = {"multua": "Múwtua"}  # espeak pt-BR: mˈuwtuɐ, com o L vocalizado como no Brasil
 
 
 def pronounce(text: str) -> str:
