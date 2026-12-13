@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import io
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -329,11 +330,22 @@ class ModelsBackend:
             samples = np.interp(idx, np.arange(len(audio.samples)), audio.samples).astype(np.float32)
         else:
             samples = audio.samples
-        # hotwords puxa a grafia do nome do app (sem isso sai "Mutua").
+        # O prompt inicial puxa a grafia do nome do app (sem ele sai "Mutua"); o que
+        # ainda escapar é corrigido no texto.
         segments, _ = model.transcribe(
-            samples, language=language, vad_filter=True, hotwords=os.environ.get("WHISPER_HOTWORDS", "Multua")
+            samples, language=language, vad_filter=True,
+            initial_prompt=os.environ.get("WHISPER_PROMPT", "Conversa com o Multua."),
         )
-        return " ".join(s.text.strip() for s in segments)
+        return _fix_names(" ".join(s.text.strip() for s in segments))
+
+
+_NAME_FIXES = [(re.compile(r"\b(M[uú]tua|Moltua|Multu[ae]?)\b"), "Multua")]
+
+
+def _fix_names(text: str) -> str:
+    for pattern, right in _NAME_FIXES:
+        text = pattern.sub(right, text)
+    return text
 
 
 def _yaw(lm: dict) -> float:
