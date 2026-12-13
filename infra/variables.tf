@@ -155,6 +155,42 @@ variable "llm_image" {
   default     = "vllm/vllm-openai:qwen4"
 }
 
+variable "llm_vertex_model" {
+  description = "Modelo aberto gerenciado do Vertex AI (pago por token, sem GPU nossa), ex.: google/gemma-4-26b-a4b-it-maas. Vazio = vLLM na nossa GPU."
+  type        = string
+  default     = ""
+}
+
+variable "llm_vertex_location" {
+  description = "Local do endpoint do Vertex (global ou uma região que tenha o modelo)"
+  type        = string
+  default     = "global"
+}
+
+variable "llm_tool_parser" {
+  description = "--tool-call-parser do vLLM (qwen4 para o Qwen4, qwen3_coder para o Qwen3.5)"
+  type        = string
+  default     = "qwen4"
+}
+
+variable "llm_reasoning_parser" {
+  description = "--reasoning-parser do vLLM (qwen4 ou qwen3)"
+  type        = string
+  default     = "qwen4"
+}
+
+variable "llm_max_model_len" {
+  description = "Contexto máximo do vLLM. Numa L4 (24 GB) use 32768."
+  type        = number
+  default     = 65536
+}
+
+variable "llm_extra_args" {
+  description = "Argumentos extras do vLLM (ex.: [\"--quantization\", \"fp8\"] para quantizar na subida)"
+  type        = list(string)
+  default     = []
+}
+
 variable "llm_base_url" {
   description = "Servidor compatível com OpenAI usado quando enable_gpu = false (ex.: um vLLM seu). Vazio = sem modelo de texto."
   type        = string
@@ -174,10 +210,9 @@ variable "live_tts_model" {
 }
 
 variable "models_to_prefetch" {
-  description = "Repositórios do Hugging Face que o job de prefetch copia para o bucket de modelos"
+  description = "Repositórios do Hugging Face que o job de prefetch copia para o bucket de modelos. O modelo do vLLM (llm_hf_model) entra sozinho quando o texto roda na nossa GPU."
   type        = list(string)
   default = [
-    "Qwen/Qwen4-35B-A3B-FP8",
     "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
     "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
   ]
@@ -209,4 +244,24 @@ variable "microsoft_client_id" {
 variable "microsoft_tenant" {
   type    = string
   default = "common"
+}
+
+# Orçamento ---------------------------------------------------------------
+
+variable "budget_alert" {
+  description = "Orçamento mensal: emails a 50%, 90% e 100% deste valor. 0 desliga orçamento e bloqueio."
+  type        = number
+  default     = 100
+}
+
+variable "budget_block" {
+  description = "Gasto do mês em que todos os serviços do Cloud Run são parados (escala manual 0)"
+  type        = number
+  default     = 120
+}
+
+variable "budget_currency" {
+  description = "Moeda da conta de faturamento (BRL, USD...)"
+  type        = string
+  default     = "BRL"
 }

@@ -152,6 +152,7 @@ class LiveVoice:
     def _load_cuda(self):
         with self._lock:
             if self._model is None:
+                _patch_qwen_tts_rope()
                 from faster_qwen3_tts import FasterQwen3TTS
 
                 model = FasterQwen3TTS.from_pretrained(self.model_id)
@@ -228,6 +229,39 @@ class LiveVoice:
             raise ValueError("a voz não gerou áudio")
         sr = int(getattr(results[0], "sample_rate", 0) or getattr(model, "sample_rate", 24000))
         return Audio(np.concatenate(parts), sr)
+
+
+def _patch_qwen_tts_rope() -> None:
+    """O qwen-tts-hf registra um RoPE "default" que lê `config.rope_theta`. No
+    transformers 5 o valor mudou para `config.rope_parameters["rope_theta"]` (o
+    MimiConfig do tokenizer nem tem mais o atributo) e a voz não carregava:
+    "'MimiConfig' object has no attribute 'rope_theta'". Troca por uma versão que
+    procura nos dois lugares."""
+    try:
+        import qwen_tts._transformers_compat as compat
+        from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
+    except ImportError:
+        return
+    original = getattr(compat, "_default_rope_parameters", None)
+    if original is None or getattr(original, "_multua", False):
+        return
+
+    def robust(config, device=None, seq_len=None, layer_type=None):
+        if getattr(config, "rope_theta", None) is None:
+            params = getattr(config, "rope_parameters", None) or {}
+            if layer_type and isinstance(params.get(layer_type), dict):
+                params = params[layer_type]
+            theta = params.get("rope_theta", 10000.0) if isinstance(params, dict) else 10000.0
+            try:
+                object.__setattr__(config, "rope_theta", theta)
+            except Exception:  # noqa: BLE001
+                pass
+        return original(config, device, seq_len, layer_type)
+
+    robust._multua = True  # type: ignore[attr-defined]
+    compat._default_rope_parameters = robust
+    compat.patch_transformers_rope_registry()
+    ROPE_INIT_FUNCTIONS["default"] = robust
 
 
 def _to_numpy(chunk) -> np.ndarray:

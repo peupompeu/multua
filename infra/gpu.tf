@@ -9,12 +9,17 @@
 # o modelo carregar (alguns minutos no LLM).
 
 resource "google_cloud_run_v2_service" "llm" {
-  count               = var.enable_gpu ? 1 : 0
+  count               = local.llm_on_gpu ? 1 : 0
   name                = "${local.name}-llm"
   location            = var.gpu_region
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
   labels              = local.labels
+
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
 
   template {
     service_account                  = google_service_account.gpu[0].email
@@ -41,20 +46,26 @@ resource "google_cloud_run_v2_service" "llm" {
 
     containers {
       image = var.llm_image
-      args = [
+      args = concat([
         # Lê do bucket quando o modelo foi baixado pelo job de prefetch; senão, do Hugging Face.
         "--model", lookup(local.model_dir, var.llm_hf_model, var.llm_hf_model),
         "--served-model-name", var.llm_hf_model,
         "--port", "8000",
-        "--max-model-len", "65536",
+        "--max-model-len", tostring(var.llm_max_model_len),
         "--gpu-memory-utilization", "0.92",
         "--enable-prefix-caching",
+        # Lê cada shard inteiro de uma vez. Com mmap preguiçoso sobre o bucket montado
+        # (gcsfuse) a leitura caía para ~4 MB/s e a subida passava de 1 h.
+        "--safetensors-load-strategy", "eager",
+        # Só texto: a ligação não manda imagem. Evita o encoder de visão, cujo kernel na
+        # imagem qwen4 foi compilado para um CUDA mais novo que o driver do Cloud Run.
+        "--limit-mm-per-prompt", jsonencode({ image = 0, video = 0 }),
         "--trust-remote-code",
         "--kv-cache-dtype", "fp8",
         "--enable-auto-tool-choice",
-        "--tool-call-parser", "qwen4",
-        "--reasoning-parser", "qwen4",
-      ]
+        "--tool-call-parser", var.llm_tool_parser,
+        "--reasoning-parser", var.llm_reasoning_parser,
+      ], var.llm_extra_args)
       ports {
         container_port = 8000
       }
@@ -87,9 +98,16 @@ resource "google_cloud_run_v2_service" "llm" {
         }
         initial_delay_seconds = 60
         period_seconds        = 10
-        failure_threshold     = 90
+        # Leitura eager dos pesos (~15 min no 35B) mais os CUDA graphs: até 31 min.
+        failure_threshold = 180
       }
     }
+  }
+
+  # Carregar ~35 GB de pesos na GPU leva vários minutos na primeira revisão.
+  timeouts {
+    create = "40m"
+    update = "40m"
   }
 
   depends_on = [google_secret_manager_secret_iam_member.gpu_secrets, google_storage_bucket_iam_member.gpu_reads]
@@ -102,6 +120,11 @@ resource "google_cloud_run_v2_service" "inference" {
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
   labels              = local.labels
+
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
 
   template {
     service_account                  = google_service_account.gpu[0].email
@@ -188,10 +211,10 @@ resource "google_cloud_run_v2_service" "inference" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "gpu_public" {
-  for_each = var.enable_gpu ? {
-    llm       = google_cloud_run_v2_service.llm[0].name
-    inference = google_cloud_run_v2_service.inference[0].name
-  } : {}
+  for_each = merge(
+    local.llm_on_gpu ? { llm = google_cloud_run_v2_service.llm[0].name } : {},
+    var.enable_gpu ? { inference = google_cloud_run_v2_service.inference[0].name } : {},
+  )
   name     = each.value
   location = var.gpu_region
   role     = "roles/run.invoker"

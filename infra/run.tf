@@ -3,15 +3,20 @@ data "google_project" "this" {}
 locals {
   # URL determinística do Cloud Run (evita dependência circular com o próprio serviço).
   api_public_url = "https://${local.name}-api-${data.google_project.this.number}.${var.region}.run.app"
-  llm_base_url   = var.enable_gpu ? google_cloud_run_v2_service.llm[0].uri : var.llm_base_url
-  inference_url  = var.enable_gpu ? google_cloud_run_v2_service.inference[0].uri : ""
+  use_vertex     = var.llm_vertex_model != ""
+  llm_on_gpu     = var.enable_gpu && !local.use_vertex
+  vertex_host    = var.llm_vertex_location == "global" ? "aiplatform.googleapis.com" : "${var.llm_vertex_location}-aiplatform.googleapis.com"
+  llm_base_url = (local.use_vertex
+    ? "https://${local.vertex_host}/v1/projects/${var.project_id}/locations/${var.llm_vertex_location}/endpoints/openapi"
+  : local.llm_on_gpu ? google_cloud_run_v2_service.llm[0].uri : var.llm_base_url)
+  inference_url = var.enable_gpu ? google_cloud_run_v2_service.inference[0].uri : ""
 
   api_plain_env = {
     CLAUDE_MODEL        = var.claude_model
     ADMIN_EMAIL         = var.admin_email
     LLM_PROVIDER        = var.llm_provider
     LLM_BASE_URL        = local.llm_base_url
-    LLM_MODEL           = var.llm_hf_model
+    LLM_MODEL           = local.use_vertex ? var.llm_vertex_model : var.llm_hf_model
     INFERENCE_URL       = local.inference_url
     PUBLIC_API_URL      = local.api_public_url
     APP_URL             = google_cloud_run_v2_service.webapp.uri
@@ -44,6 +49,11 @@ resource "google_cloud_run_v2_service" "api" {
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = var.environment == "prod"
   labels              = local.labels
+
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
 
   template {
     service_account = google_service_account.api.email
@@ -161,6 +171,11 @@ resource "google_cloud_run_v2_service" "backoffice" {
   deletion_protection = false
   labels              = local.labels
 
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
+
   template {
     service_account = google_service_account.web.email
     scaling {
@@ -173,7 +188,8 @@ resource "google_cloud_run_v2_service" "backoffice" {
         container_port = 8080
       }
       resources {
-        limits = { cpu = "1", memory = "256Mi" }
+        # O Cloud Run não aceita menos de 512 Mi com a CPU sempre alocada.
+        limits = { cpu = "1", memory = "512Mi" }
       }
     }
   }
@@ -187,6 +203,11 @@ resource "google_cloud_run_v2_service" "webapp" {
   deletion_protection = false
   labels              = local.labels
 
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
+
   template {
     service_account = google_service_account.web.email
     scaling {
@@ -199,7 +220,8 @@ resource "google_cloud_run_v2_service" "webapp" {
         container_port = 8080
       }
       resources {
-        limits = { cpu = "1", memory = "256Mi" }
+        # O Cloud Run não aceita menos de 512 Mi com a CPU sempre alocada.
+        limits = { cpu = "1", memory = "512Mi" }
       }
     }
   }

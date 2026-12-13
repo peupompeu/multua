@@ -25,7 +25,7 @@ output "anthropic_api_key_secret" {
 }
 
 output "llm_url" {
-  value = var.enable_gpu ? google_cloud_run_v2_service.llm[0].uri : null
+  value = local.llm_base_url
 }
 
 output "inference_url" {

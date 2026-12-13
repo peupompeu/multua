@@ -72,6 +72,10 @@ gcloud secrets versions access latest --secret=multua-dev-admin-password
 
 Precisa do Terraform 1.11 ou mais novo: a URL do banco vai para o Secret Manager como valor somente escrita, sem passar pelo estado.
 
+## Orçamento e bloqueio
+
+`budget_alert` (padrão 100) manda email aos administradores do faturamento a 50%, 90% e 100%. Em `budget_block` (padrão 120) a função `multua-<env>-budget-guard` põe todos os serviços do Cloud Run em escala manual com 0 instâncias: nada mais sobe nem cobra, e os dados ficam. Para liberar, rode `deploy/cloud.sh` (ou `terraform apply`) de novo. O Google atualiza o gasto algumas vezes por dia, então o bloqueio vem com algum atraso. `budget_currency` tem de ser a moeda da conta de faturamento.
+
 ## Banco
 
 `database = "neon"` (padrão) cria um projeto na Neon em São Paulo (`aws-sa-east-1`, perto do Cloud Run em `southamerica-east1`), com o banco `multua` e o usuário `multua_api`, e grava a URL direta com TLS no segredo `multua-<env>-database-url`. A API usa a conexão direta, não o pooler, porque as migrações do SQLx usam advisory lock. O pool da API fecha conexões ociosas depois de 60 s para não segurar o banco ligado.

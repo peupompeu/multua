@@ -42,7 +42,8 @@ pub fn wake(st: &AppState) {
         if let Some(base) = &config.inference_url {
             pings.push(("inferência", http.get(format!("{base}/health"))));
         }
-        if config.llm_provider != "claude" && !config.llm_base_url.is_empty() {
+        // O Vertex é gerenciado e não tem partida a frio: nada a acordar.
+        if config.llm_provider != "claude" && !config.llm_base_url.is_empty() && !crate::llm::is_vertex(&config.llm_base_url) {
             let base = config.llm_base_url.trim_end_matches('/');
             let mut req = http.get(format!("{base}/v1/models"));
             if let Some(k) = &config.llm_api_key {

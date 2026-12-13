@@ -13,6 +13,12 @@ resource "google_project_service" "services" {
     "iam.googleapis.com",
     "cloudbuild.googleapis.com",
     "storage.googleapis.com",
+    "aiplatform.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "cloudbilling.googleapis.com",
+    "pubsub.googleapis.com",
+    "cloudfunctions.googleapis.com",
+    "eventarc.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false
