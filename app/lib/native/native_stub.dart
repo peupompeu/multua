@@ -36,3 +36,14 @@ Widget cameraPreview({
 
 Future<bool> requestPhotos() async => false;
 Future<List<PhotoThumb>> photoBatch(int page, {int size = 32}) async => [];
+
+/// No navegador a conversa de apresentação é por texto.
+class Speech {
+  static bool get available => false;
+  Stream<SpeechEvent> get events => const Stream.empty();
+  Future<bool> authorize() async => false;
+  Future<bool> speak(String text) async => false;
+  Future<void> stopSpeaking() async {}
+  Future<void> listen() async => throw _off();
+  Future<Heard> stopListening() async => Heard('', null);
+}

@@ -1,7 +1,7 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:camera_macos/camera_macos.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -225,4 +225,49 @@ Future<List<PhotoThumb>> photoBatch(int page, {int size = 32}) async {
     if (data != null) out.add(PhotoThumb(a.id, data));
   }
   return out;
+}
+
+/// Fala e escuta nativas do macOS (AVSpeechSynthesizer e reconhecimento de fala
+/// no próprio Mac), usadas na conversa de apresentação.
+class Speech {
+  static const _m = MethodChannel('multua/speech');
+  static const _e = EventChannel('multua/speech/events');
+  static bool get available => Platform.isMacOS;
+
+  Stream<SpeechEvent>? _events;
+  Stream<SpeechEvent> get events =>
+      _events ??= _e.receiveBroadcastStream().map<SpeechEvent>((e) {
+        final m = (e as Map).cast<String, dynamic>();
+        return switch (m['type']) {
+          'level' => SpeechLevel((m['value'] as num).toDouble()),
+          'error' => SpeechError(m['message'] as String? ?? 'erro'),
+          _ => SpeechPartial(m['text'] as String? ?? ''),
+        };
+      }).asBroadcastStream();
+
+  Future<bool> authorize() async =>
+      await _m.invokeMethod<bool>('authorize') ?? false;
+
+  /// Fala e só volta quando termina (true) ou é interrompida (false).
+  Future<bool> speak(String text) async =>
+      await _m.invokeMethod<bool>('speak', {'text': text}) ?? false;
+
+  Future<void> stopSpeaking() => _m.invokeMethod('stopSpeaking');
+
+  Future<void> listen() => _m.invokeMethod('listen');
+
+  Future<Heard> stopListening() async {
+    final r = (await _m.invokeMethod<Map>('stopListening'))
+        ?.cast<String, dynamic>();
+    final path = r?['path'] as String?;
+    Uint8List? audio;
+    if (path != null && path.isNotEmpty) {
+      final f = File(path);
+      if (f.existsSync()) {
+        audio = await f.readAsBytes();
+        await f.delete();
+      }
+    }
+    return Heard(r?['text'] as String? ?? '', audio);
+  }
 }

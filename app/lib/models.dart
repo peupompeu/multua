@@ -28,12 +28,16 @@ class CloneProfile {
     required this.bio,
     required this.status,
     this.persona,
+    this.onboarded = true,
   });
   final String id;
   final String displayName;
   final String bio;
   final String status;
   final Map<String, dynamic>? persona;
+
+  /// false enquanto a conversa de apresentação não termina.
+  final bool onboarded;
 
   bool get isReady => status == 'ready';
 
@@ -43,6 +47,7 @@ class CloneProfile {
     bio: j['bio'] ?? '',
     status: j['status'],
     persona: j['persona'] as Map<String, dynamic>?,
+    onboarded: !j.containsKey('onboarded_at') || j['onboarded_at'] != null,
   );
 }
 

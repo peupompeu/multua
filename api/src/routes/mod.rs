@@ -11,6 +11,7 @@ pub mod clone;
 mod connectors;
 mod consent;
 mod integrations;
+mod interview;
 mod media;
 
 pub fn router(state: AppState) -> Router {
@@ -29,6 +30,9 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/train", post(clone::train))
         .route("/clone/system-prompt", get(clone::system_prompt))
         // Aprendizado passivo
+        .route("/clone/interview/start", post(interview::start))
+        .route("/clone/interview/turn", post(interview::turn))
+        .route("/clone/interview/finish", post(interview::finish))
         .route("/clone/sources", get(absorb::list))
         .route("/clone/sources/{id}", axum::routing::put(absorb::toggle).delete(absorb::forget))
         .route("/clone/sources/{id}/import", post(absorb::import))

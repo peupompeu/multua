@@ -31,7 +31,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>O Multua usa a câmera só durante o escaneamento do rosto, para o clone aprender sua aparência.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>O Multua grava só a sua voz, na leitura guiada e nas ligações que você escolher gravar.</string>
+	<string>O Multua grava só a sua voz: na conversa de apresentação, na leitura guiada e nas ligações que você escolher gravar.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>O Multua transcreve no próprio Mac o que você fala na conversa de apresentação.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>O Multua procura fotos em que você aparece sozinho. As outras são descartadas logo depois da comparação.</string>
 </dict>

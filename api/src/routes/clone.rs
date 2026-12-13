@@ -20,6 +20,7 @@ pub struct Clone {
     pub persona: Option<Value>,
     pub persona_updated_at: Option<DateTime<Utc>>,
     pub status: String,
+    pub onboarded_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -32,7 +33,7 @@ pub struct Sample {
     pub created_at: DateTime<Utc>,
 }
 
-const CLONE_COLS: &str = "id, owner_id, display_name, bio, questionnaire, persona, persona_updated_at, status, created_at, updated_at";
+pub const CLONE_COLS: &str = "id, owner_id, display_name, bio, questionnaire, persona, persona_updated_at, status, onboarded_at, created_at, updated_at";
 
 pub async fn find_clone_of(st: &AppState, owner: Uuid) -> AppResult<Option<Clone>> {
     Ok(sqlx::query_as(&format!("SELECT {CLONE_COLS} FROM clones WHERE owner_id = $1"))
@@ -56,6 +57,10 @@ pub struct CloneBody {
     pub display_name: Option<String>,
     pub bio: Option<String>,
     pub questionnaire: Option<Value>,
+    /// false: o clone nasce no começo da conversa de apresentação e só termina o
+    /// onboarding quando ela acaba. Padrão true (criação direta).
+    #[serde(default)]
+    pub onboarded: Option<bool>,
 }
 
 pub async fn create(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<CloneBody>) -> AppResult<Json<Clone>> {
@@ -64,13 +69,15 @@ pub async fn create(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): 
     }
     let name = b.display_name.unwrap_or_else(|| u.name.clone());
     let clone: Clone = sqlx::query_as(&format!(
-        "INSERT INTO clones (id, owner_id, display_name, bio, questionnaire) VALUES ($1, $2, $3, $4, $5) RETURNING {CLONE_COLS}"
+        "INSERT INTO clones (id, owner_id, display_name, bio, questionnaire, onboarded_at)
+         VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END) RETURNING {CLONE_COLS}"
     ))
     .bind(Uuid::new_v4())
     .bind(u.id)
     .bind(name.trim())
     .bind(b.bio.unwrap_or_default())
     .bind(b.questionnaire.unwrap_or_else(|| json!({})))
+    .bind(b.onboarded.unwrap_or(true))
     .fetch_one(&st.db)
     .await?;
     auth::audit(&st.db, Some(u.id), "clone.create", Some(clone.id.to_string()), json!({})).await;

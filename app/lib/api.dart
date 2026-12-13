@@ -116,6 +116,28 @@ class Api {
     }),
   );
 
+  // Conversa de apresentação (onboarding por voz)
+  Future<Map<String, dynamic>> interviewStart({String? displayName}) async =>
+      await _send('POST', '/clone/interview/start', {
+        'accept': true,
+        'display_name': ?displayName,
+      });
+  Future<Map<String, dynamic>> interviewTurn(
+    List<Map<String, String>> history, {
+    String? transcript,
+    Uint8List? audio,
+  }) async => await _send('POST', '/clone/interview/turn', {
+    'history': history,
+    'transcript': ?transcript,
+    if (audio != null) 'audio_b64': base64Encode(audio),
+    if (audio != null) 'mime': 'audio/wav',
+  });
+  Future<CloneProfile> interviewFinish(
+    List<Map<String, String>> history,
+  ) async => CloneProfile.fromJson(
+    await _send('POST', '/clone/interview/finish', {'history': history}),
+  );
+
   Future<List<Sample>> samples() async =>
       (await _send('GET', '/clone/samples') as List)
           .map((j) => Sample.fromJson(j))

@@ -99,3 +99,10 @@ No chat, o clone fala em primeira pessoa como a pessoa, mas, se alguém pergunta
 Fonte "Letra à mão" em Aprender (consentimento próprio, roda no Mac): a pessoa envia fotos de páginas escritas por ela com o texto copiado (mesmas quebras de linha), marcadas como texto corrido ou letras soltas, e opcionalmente fotos de papel em branco. No Estúdio, a modalidade "Letra" (consentimento `handwriting`) escreve um texto com acabamento limpo, papel, foto ou digitalização em A4, A5 ou carta.
 
 O motor (`inference/multua_inference/handwriting`) é visão computacional clássica, sem modelo treinado de terceiros: corrige a luz, separa linhas, palavras e letras, mede inclinação, espessura, espaçamentos e margens, monta cada palavra com o maior trecho real disponível, varia cada uso, redesenha o traço com uma só caneta e diagrama com ondulação e deriva de margem. Cada geração guarda um relatório (caracteres improvisados, amostras escassas) e a comparação lado a lado com a amostra. A API recusa textos que sejam só o nome da pessoa ou peçam assinatura/rubrica.
+
+
+## Conversa de apresentação (onboarding por voz)
+
+O onboarding é um papo falado de sete respostas. O app do Mac fala com o sintetizador do macOS (voz pt-BR Luciana) e ouve com o reconhecimento de fala do próprio Mac (`SFSpeechRecognizer`, no aparelho quando disponível), mostrando o texto enquanto a pessoa fala e encerrando a vez depois de 1,7 s de silêncio. Sem permissão de reconhecimento, grava o WAV e a API transcreve com o Whisper. No navegador, a mesma conversa é por texto.
+
+API: `POST /clone/interview/start` cria o clone ainda sem `onboarded_at` e liga a fonte `interview` com o aceite; `POST /clone/interview/turn` guarda a resposta como amostra de fala e o áudio como referência de voz (as 20 mais recentes) e pede ao modelo de texto a próxima fala (com pergunta de reserva se ele falhar); `POST /clone/interview/finish` resume a conversa em bio e questionário, marca `onboarded_at` e treina a persona em segundo plano.

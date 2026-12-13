@@ -60,3 +60,28 @@ String? textFromAttributedBody(Uint8List blob) {
   }
   return null;
 }
+
+/// O que a escuta devolve: texto reconhecido no aparelho e o áudio gravado.
+class Heard {
+  Heard(this.text, this.audio);
+  final String text;
+  final Uint8List? audio;
+}
+
+/// Evento da escuta: texto parcial, nível do microfone ou erro.
+sealed class SpeechEvent {}
+
+class SpeechPartial extends SpeechEvent {
+  SpeechPartial(this.text);
+  final String text;
+}
+
+class SpeechLevel extends SpeechEvent {
+  SpeechLevel(this.value);
+  final double value;
+}
+
+class SpeechError extends SpeechEvent {
+  SpeechError(this.message);
+  final String message;
+}

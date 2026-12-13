@@ -66,6 +66,16 @@ pub const SOURCES: &[Source] = &[
         biometric: false,
     },
     Source {
+        id: "interview",
+        group: "fala",
+        name: "Conversa de apresentação",
+        detail: "O papo por voz do começo: suas respostas viram amostras de voz e de fala",
+        runs_on: "servidor",
+        channel: None,
+        default_on: false,
+        biometric: true,
+    },
+    Source {
         id: "voice_reading",
         group: "fala",
         name: "Leitura guiada",

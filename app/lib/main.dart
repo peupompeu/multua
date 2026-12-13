@@ -7,7 +7,7 @@ import 'local_llm.dart';
 import 'local_runtime.dart';
 import 'models.dart';
 import 'screens/login_screen.dart';
-import 'screens/onboarding_screen.dart';
+import 'screens/voice_onboarding_screen.dart';
 import 'shell.dart';
 import 'theme.dart';
 
@@ -115,8 +115,12 @@ class _RootState extends State<Root> {
     final user = _user;
     if (user == null) return LoginScreen(api: widget.api, onLoggedIn: _refresh);
     final clone = _clone;
-    if (clone == null) {
-      return OnboardingScreen(api: widget.api, user: user, onCreated: _refresh);
+    if (clone == null || !clone.onboarded) {
+      return VoiceOnboardingScreen(
+        api: widget.api,
+        user: user,
+        onCreated: _refresh,
+      );
     }
     return Shell(
       api: widget.api,

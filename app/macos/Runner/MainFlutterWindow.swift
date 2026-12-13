@@ -1,7 +1,11 @@
+import AVFoundation
 import Cocoa
 import FlutterMacOS
+import Speech
 
 class MainFlutterWindow: NSWindow {
+  private var speech: SpeechBridge?
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -9,7 +13,188 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    speech = SpeechBridge(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
+  }
+}
+
+/// Voz do Multua na conversa de apresentação: fala com o sintetizador do macOS
+/// (voz pt-BR, de preferência a Luciana melhorada) e ouve com o reconhecimento de
+/// fala do próprio Mac, mandando o texto parcial enquanto a pessoa fala e gravando
+/// o áudio num WAV para virar amostra de voz.
+final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDelegate {
+  private let methods: FlutterMethodChannel
+  private let events: FlutterEventChannel
+  private var sink: FlutterEventSink?
+
+  private let synth = AVSpeechSynthesizer()
+  private var speakDone: FlutterResult?
+
+  private let engine = AVAudioEngine()
+  private var recognizer: SFSpeechRecognizer?
+  private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var task: SFSpeechRecognitionTask?
+  private var file: AVAudioFile?
+  private var fileURL: URL?
+  private var lastText = ""
+
+  init(messenger: FlutterBinaryMessenger) {
+    methods = FlutterMethodChannel(name: "multua/speech", binaryMessenger: messenger)
+    events = FlutterEventChannel(name: "multua/speech/events", binaryMessenger: messenger)
+    super.init()
+    synth.delegate = self
+    events.setStreamHandler(self)
+    methods.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result)
+    }
+  }
+
+  func onListen(withArguments _: Any?, eventSink: @escaping FlutterEventSink) -> FlutterError? {
+    sink = eventSink
+    return nil
+  }
+
+  func onCancel(withArguments _: Any?) -> FlutterError? {
+    sink = nil
+    return nil
+  }
+
+  private func send(_ e: [String: Any]) {
+    DispatchQueue.main.async { self.sink?(e) }
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    switch call.method {
+    case "authorize":
+      SFSpeechRecognizer.requestAuthorization { status in
+        DispatchQueue.main.async { result(status == .authorized) }
+      }
+    case "speak":
+      let args = call.arguments as? [String: Any] ?? [:]
+      speak(args["text"] as? String ?? "", rate: args["rate"] as? Double, result: result)
+    case "stopSpeaking":
+      synth.stopSpeaking(at: .immediate)
+      result(nil)
+    case "listen":
+      do {
+        try listen()
+        result(nil)
+      } catch {
+        result(FlutterError(code: "listen", message: error.localizedDescription, details: nil))
+      }
+    case "stopListening":
+      result(stopListening())
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // Fala ---------------------------------------------------------------------
+
+  private func voice() -> AVSpeechSynthesisVoice? {
+    let pt = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "pt-BR" }
+    return pt.first { $0.name.contains("Luciana") && $0.quality != .default }
+      ?? pt.first { $0.quality == .premium }
+      ?? pt.first { $0.quality == .enhanced }
+      ?? pt.first { $0.name.contains("Luciana") }
+      ?? AVSpeechSynthesisVoice(language: "pt-BR")
+  }
+
+  private func speak(_ text: String, rate: Double?, result: @escaping FlutterResult) {
+    speakDone?(false)
+    speakDone = result
+    let u = AVSpeechUtterance(string: text)
+    u.voice = voice()
+    u.rate = Float(rate ?? Double(AVSpeechUtteranceDefaultSpeechRate))
+    synth.speak(u)
+  }
+
+  func speechSynthesizer(_: AVSpeechSynthesizer, didFinish _: AVSpeechUtterance) {
+    speakDone?(true)
+    speakDone = nil
+  }
+
+  func speechSynthesizer(_: AVSpeechSynthesizer, didCancel _: AVSpeechUtterance) {
+    speakDone?(false)
+    speakDone = nil
+  }
+
+  // Escuta -------------------------------------------------------------------
+
+  private func listen() throws {
+    _ = stopListening()
+    guard let rec = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR")), rec.isAvailable else {
+      throw NSError(domain: "multua", code: 1, userInfo: [
+        NSLocalizedDescriptionKey: "o reconhecimento de fala em português não está disponível neste Mac",
+      ])
+    }
+    recognizer = rec
+    let req = SFSpeechAudioBufferRecognitionRequest()
+    req.shouldReportPartialResults = true
+    if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+    request = req
+    lastText = ""
+
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("multua-conversa-\(Int(Date().timeIntervalSince1970 * 1000)).wav")
+    fileURL = url
+    file = try AVAudioFile(
+      forWriting: url,
+      settings: [
+        AVFormatIDKey: kAudioFormatLinearPCM,
+        AVSampleRateKey: format.sampleRate,
+        AVNumberOfChannelsKey: format.channelCount,
+        AVLinearPCMBitDepthKey: 16,
+        AVLinearPCMIsFloatKey: false,
+      ],
+      commonFormat: format.commonFormat,
+      interleaved: format.isInterleaved
+    )
+
+    input.removeTap(onBus: 0)
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+      guard let self else { return }
+      self.request?.append(buffer)
+      try? self.file?.write(from: buffer)
+      if let ch = buffer.floatChannelData?[0] {
+        let n = Int(buffer.frameLength)
+        var sum: Float = 0
+        for i in 0..<n { sum += ch[i] * ch[i] }
+        let rms = sqrt(sum / Float(max(n, 1)))
+        let db = 20 * log10(max(rms, 0.000_01))
+        self.send(["type": "level", "value": Double(min(max((db + 50) / 50, 0), 1))])
+      }
+    }
+    engine.prepare()
+    try engine.start()
+
+    task = rec.recognitionTask(with: req) { [weak self] res, err in
+      guard let self else { return }
+      if let res {
+        self.lastText = res.bestTranscription.formattedString
+        self.send(["type": res.isFinal ? "final" : "partial", "text": self.lastText])
+      }
+      if let err, self.lastText.isEmpty {
+        self.send(["type": "error", "message": err.localizedDescription])
+      }
+    }
+  }
+
+  /// Para de ouvir e devolve o texto reconhecido e o caminho do WAV gravado.
+  private func stopListening() -> [String: Any]? {
+    guard request != nil || engine.isRunning else { return nil }
+    engine.inputNode.removeTap(onBus: 0)
+    if engine.isRunning { engine.stop() }
+    request?.endAudio()
+    task?.finish()
+    request = nil
+    task = nil
+    file = nil  // fecha o arquivo
+    let out: [String: Any] = ["text": lastText, "path": fileURL?.path ?? ""]
+    fileURL = nil
+    return out
   }
 }
