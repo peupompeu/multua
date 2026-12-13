@@ -44,6 +44,8 @@ gpu = [
   "face-recognition>=1.3",
   "kokoro>=0.9",
   "huggingface-hub>=1.5",
+  # Limpa o chiado da referência de voz (clean.py); sem ele a voz clonada copia o ruído.
+  "noisereduce>=3.0",
 ]
 # Voz clonada ao vivo no Mac (Apple Silicon): Qwen3-TTS em MLX.
 mac = ["mlx-audio; sys_platform == 'darwin' and platform_machine == 'arm64'", "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'"]
