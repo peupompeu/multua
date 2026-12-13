@@ -52,6 +52,9 @@ resource "google_cloud_run_v2_service" "llm" {
         # Lê cada shard inteiro de uma vez. Com mmap preguiçoso sobre o bucket montado
         # (gcsfuse) a leitura caía para ~4 MB/s e a subida passava de 1 h.
         "--safetensors-load-strategy", "eager",
+        # Só texto: a ligação não manda imagem. Evita o encoder de visão, cujo kernel na
+        # imagem qwen4 foi compilado para um CUDA mais novo que o driver do Cloud Run.
+        "--limit-mm-per-prompt", jsonencode({ image = 0, video = 0 }),
         "--trust-remote-code",
         "--kv-cache-dtype", "fp8",
         "--enable-auto-tool-choice",
