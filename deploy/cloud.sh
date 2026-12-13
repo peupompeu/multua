@@ -85,10 +85,19 @@ fi
 
 say "3/4 Build das imagens (tag $TAG). A da GPU leva uns 20 a 30 min na primeira vez."
 cd "$ROOT"
-gcloud builds submit --config cloudbuild.yaml \
-  --region "$REGION" \
-  --service-account "projects/$PROJECT/serviceAccounts/${NAME}-build@${PROJECT}.iam.gserviceaccount.com" \
-  --substitutions "_REGION=$REGION,_GPU_REGION=$GPU_REGION,_API_URL=$API_URL,_TAG=$TAG"
+# Na primeira vez a conta do build acabou de ser criada e o IAM leva alguns minutos para
+# propagar (o Cloud Build responde 403 PERMISSION_DENIED): tenta de novo antes de desistir.
+for attempt in 1 2 3 4 5; do
+  if gcloud builds submit --config cloudbuild.yaml \
+    --region "$REGION" \
+    --service-account "projects/$PROJECT/serviceAccounts/${NAME}-build@${PROJECT}.iam.gserviceaccount.com" \
+    --substitutions "_REGION=$REGION,_GPU_REGION=$GPU_REGION,_API_URL=$API_URL,_TAG=$TAG"; then
+    break
+  fi
+  [ "$attempt" = 5 ] && die "o build falhou 5 vezes"
+  echo "build recusado; tentando de novo em 60 s ($attempt/5)"
+  sleep 60
+done
 
 if [ -n "$PREFETCH_EXEC" ]; then
   say "Esperando o download dos modelos terminar"
