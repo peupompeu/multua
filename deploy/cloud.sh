@@ -132,6 +132,8 @@ cat <<EOF
 API:         $API_URL
 Senha admin: gcloud secrets versions access latest --secret=${NAME}-admin-password
 
-App do Mac falando com a nuvem:
-  cd app && flutter build macos --release --dart-define=API_URL=$API_URL
+App do Mac com a escolha "Neste Mac / Na nuvem" (Ajustes e tela de login):
+  cd app && flutter build macos --release --dart-define=CLOUD_API_URL=$API_URL
+App do iPhone (sempre na nuvem):
+  cd app && flutter build ios --release --dart-define=CLOUD_API_URL=$API_URL
 EOF

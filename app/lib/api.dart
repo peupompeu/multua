@@ -1,21 +1,69 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 import 'sse.dart';
 
+bool _isLocalUrl(String url) =>
+    RegExp(r'^https?://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:|/|$)')
+        .hasMatch(url);
+
 /// URL da API. Defina com --dart-define=API_URL=... (no emulador Android use http://10.0.2.2:8787).
-const apiUrl = String.fromEnvironment(
+const _apiUrlDefine = String.fromEnvironment(
   'API_URL',
   defaultValue: 'http://localhost:8787',
 );
 
-/// App compilado para falar com a API na nuvem (API_URL fora desta máquina). Aí a
-/// ligação usa a GPU da nuvem, e o modelo de texto do Mac começa desligado.
-final bool apiInCloud = !RegExp(r'^https?://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:|/|$)').hasMatch(apiUrl);
+/// URL da API na nuvem (--dart-define=CLOUD_API_URL=https://...). Um API_URL
+/// remoto também vale como nuvem, para builds antigos.
+const _cloudDefine = String.fromEnvironment('CLOUD_API_URL');
+
+/// Onde o Multua roda: tudo neste Mac (API, modelos e dados locais) ou na nuvem.
+enum RunWhere { mac, cloud }
+
+/// A escolha de onde rodar. No Mac a pessoa escolhe; no iPhone (e na web) é
+/// sempre a nuvem. Cada lado tem a sua conta, porque os dados ficam lá.
+class Where {
+  Where._();
+  static const _key = 'multua_where';
+  static SharedPreferences? _prefs;
+
+  static String get localUrl =>
+      _isLocalUrl(_apiUrlDefine) ? _apiUrlDefine : 'http://localhost:8787';
+  static String get cloudUrl => _cloudDefine.isNotEmpty
+      ? _cloudDefine
+      : (_isLocalUrl(_apiUrlDefine) ? '' : _apiUrlDefine);
+
+  /// Este aparelho roda o Multua sozinho (só o Mac tem modelos e API locais).
+  static bool get macCapable =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  /// Dá para escolher: é um Mac e há uma nuvem configurada.
+  static bool get canChoose => macCapable && cloudUrl.isNotEmpty;
+
+  static RunWhere get current {
+    if (!macCapable) return cloudUrl.isEmpty ? RunWhere.mac : RunWhere.cloud;
+    if (cloudUrl.isEmpty) return RunWhere.mac;
+    final v = _prefs?.getString(_key);
+    if (v == 'cloud') return RunWhere.cloud;
+    if (v == 'mac') return RunWhere.mac;
+    // Sem escolha ainda: o padrão do build (API_URL remoto = nuvem).
+    return _isLocalUrl(_apiUrlDefine) ? RunWhere.mac : RunWhere.cloud;
+  }
+
+  static Future<void> set(RunWhere w) async => _prefs?.setString(_key, w.name);
+}
+
+/// URL da API em uso agora (muda quando a pessoa troca Mac e nuvem).
+String get apiUrl =>
+    Where.current == RunWhere.cloud ? Where.cloudUrl : Where.localUrl;
+
+/// Falando com a API na nuvem: texto, transcrição e voz vêm da GPU de lá, e o
+/// modelo de texto do Mac fica desligado.
+bool get apiInCloud => Where.current == RunWhere.cloud;
 
 class ApiException implements Exception {
   ApiException(this.status, this.message, [this.reasons = const []]);
@@ -44,13 +92,19 @@ class ChatError extends ChatStreamEvent {
 
 class Api {
   Api._(this._prefs);
-  static const _tokenKey = 'multua_token';
+
+  /// A sessão de cada lado fica guardada à parte: trocar não apaga a outra.
+  static String get _tokenKey =>
+      apiInCloud && Where.macCapable ? 'multua_token_cloud' : 'multua_token';
 
   final SharedPreferences _prefs;
   final http.Client _http = http.Client();
 
-  static Future<Api> create() async =>
-      Api._(await SharedPreferences.getInstance());
+  static Future<Api> create() async {
+    final prefs = await SharedPreferences.getInstance();
+    Where._prefs = prefs;
+    return Api._(prefs);
+  }
 
   String? get token => _prefs.getString(_tokenKey);
   bool get isLoggedIn => token != null;

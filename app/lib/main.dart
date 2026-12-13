@@ -99,6 +99,24 @@ class _RootState extends State<Root> {
     if (mounted) setState(() => _loading = false);
   }
 
+  /// Troca entre rodar neste Mac e na nuvem. Cada lado tem a sua sessão; se a
+  /// do outro lado já existe, entra direto nela.
+  Future<void> _switchWhere(RunWhere w) async {
+    if (w == Where.current) return;
+    await Where.set(w);
+    if (w == RunWhere.cloud) {
+      // Libera a memória do modelo de texto local.
+      await _local.runtime.stop();
+    } else {
+      _local.boot();
+    }
+    setState(() {
+      _user = null;
+      _clone = null;
+    });
+    await _refresh();
+  }
+
   Future<void> _logout() async {
     await widget.api.logout();
     setState(() {
@@ -113,7 +131,13 @@ class _RootState extends State<Root> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final user = _user;
-    if (user == null) return LoginScreen(api: widget.api, onLoggedIn: _refresh);
+    if (user == null) {
+      return LoginScreen(
+        api: widget.api,
+        onLoggedIn: _refresh,
+        onWhere: _switchWhere,
+      );
+    }
     final clone = _clone;
     if (clone == null || !clone.onboarded) {
       return VoiceOnboardingScreen(
@@ -130,6 +154,7 @@ class _RootState extends State<Root> {
       clone: clone,
       onLogout: _logout,
       onChanged: _reloadClone,
+      onWhere: _switchWhere,
     );
   }
 }

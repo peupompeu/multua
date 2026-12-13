@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../widgets/where_picker.dart';
 import '../local_llm.dart';
 import '../local_runtime.dart';
 import '../models.dart';
@@ -16,9 +17,11 @@ class SettingsScreen extends StatefulWidget {
     required this.local,
     required this.user,
     required this.onLogout,
+    required this.onWhere,
   });
   final Api api;
   final LocalLlm local;
+  final ValueChanged<RunWhere> onWhere;
   final User user;
   final VoidCallback onLogout;
 
@@ -148,6 +151,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _confirmWhere(RunWhere w) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(w == RunWhere.mac ? 'Rodar neste Mac?' : 'Rodar na nuvem?'),
+        content: Text(
+          '${WherePicker.explain(w)}\n\nA conta e os dados de cada lado são separados: '
+          'se ainda não entrou do outro lado, vai pedir login.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Trocar'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) widget.onWhere(w);
+  }
+
   @override
   Widget build(BuildContext context) {
     final local = widget.local;
@@ -156,64 +183,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return PageBody(
       maxWidth: 900,
       children: [
-        const PageHeader(
+        PageHeader(
           eyebrow: 'Ajustes',
-          title: 'Onde o clone pensa',
-          lead: 'Modelos abertos por padrão. No Mac, o modelo de texto pode rodar aqui mesmo: suas conversas de teste não saem do computador.',
+          title: 'Onde o Multua roda',
+          lead: Where.canChoose
+              ? 'Você escolhe: tudo neste Mac, sem nada sair do computador, ou tudo na nuvem do Multua, igual no iPhone.'
+              : 'Modelos abertos por padrão, na nuvem do Multua.',
         ),
-        const SizedBox(height: 28),
-        Reveal(
-          index: 1,
-          child: ResponsiveGrid(
-            min: 300,
-            gap: 16,
-            children: [
-              _ModeCard(
-                selected: !local.enabled,
-                icon: Icons.cloud_outlined,
-                title: 'Nuvem do Multua',
-                detail: cloudLlm == null
-                    ? 'Qwen4 na nossa GPU'
-                    : 'Modelo: $cloudLlm',
-                onTap: () => setState(() => local.enabled = false),
+        if (Where.canChoose) ...[
+          const SizedBox(height: 28),
+          Reveal(
+            index: 0,
+            child: Panel(
+              eyebrow: 'Onde roda',
+              title: Where.current == RunWhere.mac ? 'Neste Mac' : 'Na nuvem',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  WherePicker(value: Where.current, onChanged: _confirmWhere),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${WherePicker.explain(Where.current)} Cada lado tem a sua conta e os seus dados.',
+                    style: const TextStyle(color: MultuaColors.muted),
+                  ),
+                ],
               ),
-              _ModeCard(
-                selected: local.enabled,
-                icon: Icons.laptop_mac,
-                title: 'Neste Mac',
-                detail: local.embedded
-                    ? runtimeSummary(local.runtime)
-                    : found
-                    ? plural(
-                        _models!.length,
-                        'modelo encontrado',
-                        'modelos encontrados',
-                      )
-                    : 'Servidor próprio não encontrado',
-                onTap: local.embedded
-                    ? (local.runtime.phase == RuntimePhase.unsupported
-                          ? null
-                          : () => setState(() => local.enabled = true))
-                    : found && _models!.isNotEmpty
-                    ? () => setState(() => local.enabled = true)
-                    : null,
-              ),
-            ],
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        Reveal(
-          index: 2,
-          child: local.embedded
-              ? _EmbeddedPanel(
-                  runtime: local.runtime,
-                  onOwnServer: () => setState(() {
-                    local.embedded = false;
-                    _check();
-                  }),
-                )
-              : _serverPanel(local, found),
-        ),
+        ],
+        if (Where.current == RunWhere.mac) ...[
+          const SizedBox(height: 28),
+          Reveal(
+            index: 1,
+            child: ResponsiveGrid(
+              min: 300,
+              gap: 16,
+              children: [
+                _ModeCard(
+                  selected: !local.enabled,
+                  icon: Icons.cloud_outlined,
+                  title: 'Nuvem do Multua',
+                  detail: cloudLlm == null
+                      ? 'Qwen4 na nossa GPU'
+                      : 'Modelo: $cloudLlm',
+                  onTap: () => setState(() => local.enabled = false),
+                ),
+                _ModeCard(
+                  selected: local.enabled,
+                  icon: Icons.laptop_mac,
+                  title: 'Neste Mac',
+                  detail: local.embedded
+                      ? runtimeSummary(local.runtime)
+                      : found
+                      ? plural(
+                          _models!.length,
+                          'modelo encontrado',
+                          'modelos encontrados',
+                        )
+                      : 'Servidor próprio não encontrado',
+                  onTap: local.embedded
+                      ? (local.runtime.phase == RuntimePhase.unsupported
+                            ? null
+                            : () => setState(() => local.enabled = true))
+                      : found && _models!.isNotEmpty
+                      ? () => setState(() => local.enabled = true)
+                      : null,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Reveal(
+            index: 2,
+            child: local.embedded
+                ? _EmbeddedPanel(
+                    runtime: local.runtime,
+                    onOwnServer: () => setState(() {
+                      local.embedded = false;
+                      _check();
+                    }),
+                  )
+                : _serverPanel(local, found),
+          ),
+        ],
         const SizedBox(height: 16),
         Reveal(
           index: 3,
