@@ -47,3 +47,16 @@ output "webhook_urls" {
     whatsapp = "${local.api_public_url}/webhooks/whatsapp"
   }
 }
+
+output "database" {
+  description = "Onde está o banco: host da Neon ou conexão do Cloud SQL"
+  value = local.use_neon ? {
+    provider = "neon"
+    host     = neon_project.main[0].database_host
+    project  = neon_project.main[0].id
+    } : {
+    provider = "cloudsql"
+    host     = google_sql_database_instance.main[0].connection_name
+    project  = var.project_id
+  }
+}

@@ -1,10 +1,16 @@
 terraform {
-  required_version = ">= 1.6"
+  # 1.11+: recursos efêmeros e argumentos somente escrita (senha do banco fora do estado).
+  required_version = ">= 1.11"
 
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 6.0, < 8.0"
+      version = ">= 6.23, < 8.0"
+    }
+    neon = {
+      source = "neondatabase/neon"
+      # Provedor oficial da Neon, ainda em beta: a versão fica fixa.
+      version = "0.19.0-beta.5"
     }
     random = {
       source  = "hashicorp/random"
@@ -21,3 +27,6 @@ provider "google" {
   project = var.project_id
   region  = var.region
 }
+
+# Lê a chave de NEON_API_KEY. Só é usado com database = "neon".
+provider "neon" {}

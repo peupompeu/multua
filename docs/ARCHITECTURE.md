@@ -5,7 +5,7 @@
 ```
  App macOS (Flutter) ──┐                        ┌── LLM: vLLM com Qwen4 (GPU)   ou Claude (opcional)
    └─ modo local: llama.cpp embutido no Mac      ├── Inferência (GPU): Qwen3-TTS, FLUX.2 klein, MuseTalk, Whisper
-                       ├── HTTPS ──> API Rust ──┼── Postgres (Cloud SQL)
+                       ├── HTTPS ──> API Rust ──┼── Postgres (Neon)     
  Backoffice (React) ───┘     (Cloud Run)        └── Canais: Slack e WhatsApp (webhook), Gmail, Google Chat,
                                                     Teams e Meet (polling); tokens no cofre AES-256-GCM
 ```
@@ -36,7 +36,7 @@
 | Um clone por pessoa | `clones.owner_id` único | O clone representa o dono da conta. |
 | App | Flutter, primeira versão para macOS. Tema monocromático (preto, linhas finas, formas brancas) com a "presença" animada do clone, barra lateral por intenção (o clone, no mundo, você) | Pedido do Pedro: linguagem do vídeo de referência, com mais personalidade, animação e hierarquia. |
 | Backoffice | React + Vite, sem framework de rotas | Painel interno simples; rotas `/admin/*` exigem papel `admin`. |
-| Infra | GCP: Cloud Run (3 serviços), Cloud SQL Postgres 16, Secret Manager, Artifact Registry | Serverless, escala a zero em dev, sem VPC na v0.1 (conector do Cloud SQL via IAM). |
+| Infra | GCP: Cloud Run (API, backoffice, webapp e GPU), Postgres serverless na Neon (ou Cloud SQL), Secret Manager, Artifact Registry | Tudo escala a zero sem uso; a API acorda a GPU no login para esconder a partida a frio. Cloud SQL fica como opção para prod com uso contínuo. |
 
 ## Aprendizado passivo (v0.3)
 

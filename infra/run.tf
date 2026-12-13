@@ -55,10 +55,13 @@ resource "google_cloud_run_v2_service" "api" {
       max_instance_count = var.api_max_instances
     }
 
-    volumes {
-      name = "cloudsql"
-      cloud_sql_instance {
-        instances = [google_sql_database_instance.main.connection_name]
+    dynamic "volumes" {
+      for_each = local.use_cloudsql ? [1] : []
+      content {
+        name = "cloudsql"
+        cloud_sql_instance {
+          instances = [google_sql_database_instance.main[0].connection_name]
+        }
       }
     }
 
@@ -123,9 +126,12 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
-      volume_mounts {
-        name       = "cloudsql"
-        mount_path = "/cloudsql"
+      dynamic "volume_mounts" {
+        for_each = local.use_cloudsql ? [1] : []
+        content {
+          name       = "cloudsql"
+          mount_path = "/cloudsql"
+        }
       }
 
       startup_probe {
@@ -140,6 +146,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_iam_member.api_secrets,
     google_project_iam_member.api_sql,
     google_secret_manager_secret_version.database_url,
+    google_secret_manager_secret_version.database_url_neon,
     google_secret_manager_secret_version.anthropic_api_key_placeholder,
     google_secret_manager_secret_version.admin_password,
     google_secret_manager_secret_version.generated,
@@ -157,6 +164,7 @@ resource "google_cloud_run_v2_service" "backoffice" {
   template {
     service_account = google_service_account.web.email
     scaling {
+      min_instance_count = 0
       max_instance_count = 3
     }
     containers {
@@ -182,6 +190,7 @@ resource "google_cloud_run_v2_service" "webapp" {
   template {
     service_account = google_service_account.web.email
     scaling {
+      min_instance_count = 0
       max_instance_count = 5
     }
     containers {

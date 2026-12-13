@@ -10,9 +10,20 @@ resource "google_secret_manager_secret" "database_url" {
   depends_on = [google_project_service.services]
 }
 
+# Neon: URL direta (sem o pooler, porque as migrações do SQLx usam advisory lock), com TLS.
+# Somente escrita: a senha não fica no estado. Para trocar, aumente database_url_version.
+resource "google_secret_manager_secret_version" "database_url_neon" {
+  count                  = local.use_neon ? 1 : 0
+  secret                 = google_secret_manager_secret.database_url.id
+  secret_data_wo         = ephemeral.neon_connection_uri.api[0].uri
+  secret_data_wo_version = var.database_url_version
+}
+
+# Cloud SQL: socket do conector montado em /cloudsql.
 resource "google_secret_manager_secret_version" "database_url" {
+  count       = local.use_cloudsql ? 1 : 0
   secret      = google_secret_manager_secret.database_url.id
-  secret_data = "postgres://${google_sql_user.api.name}:${random_password.db.result}@/${google_sql_database.multua.name}?host=/cloudsql/${google_sql_database_instance.main.connection_name}"
+  secret_data = "postgres://${google_sql_user.api[0].name}:${random_password.db[0].result}@/${google_sql_database.multua[0].name}?host=/cloudsql/${google_sql_database_instance.main[0].connection_name}"
 }
 
 resource "google_secret_manager_secret" "anthropic_api_key" {

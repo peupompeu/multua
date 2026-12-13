@@ -46,6 +46,7 @@ pub async fn signup(State(st): State<AppState>, Json(b): Json<SignupBody>) -> Ap
     auth::audit(&st.db, Some(id), "user.signup", Some(id.to_string()), json!({})).await;
     let token = auth::create_session(&st.db, id).await?;
     let user = load_user(&st, id).await?;
+    crate::warmup::wake(&st);
     Ok(Json(json!({ "token": token, "user": user })))
 }
 
@@ -65,6 +66,7 @@ pub async fn login(State(st): State<AppState>, Json(b): Json<LoginBody>) -> AppR
     }
     let token = auth::create_session(&st.db, id).await?;
     let user = load_user(&st, id).await?;
+    crate::warmup::wake(&st);
     Ok(Json(json!({ "token": token, "user": user })))
 }
 
@@ -78,7 +80,9 @@ pub async fn logout(State(st): State<AppState>, headers: HeaderMap) -> AppResult
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn me(AuthUser(user): AuthUser) -> Json<User> {
+pub async fn me(State(st): State<AppState>, AuthUser(user): AuthUser) -> Json<User> {
+    // O app chama /me ao abrir: boa hora para acordar a GPU antes da primeira ligação.
+    crate::warmup::wake(&st);
     Json(user)
 }
 

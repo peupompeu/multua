@@ -33,14 +33,54 @@ variable "webapp_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "database" {
+  description = "neon (Postgres serverless que desliga sem uso, padrão) ou cloudsql (Cloud SQL ligado 24 h)"
+  type        = string
+  default     = "neon"
+  validation {
+    condition     = contains(["neon", "cloudsql"], var.database)
+    error_message = "Use neon ou cloudsql."
+  }
+}
+
+variable "neon_org_id" {
+  description = "Organização da Neon (org-...). Vazio = a organização padrão da chave."
+  type        = string
+  default     = ""
+}
+
+variable "neon_region" {
+  description = "Região da Neon. aws-sa-east-1 (São Paulo) fica perto do Cloud Run em southamerica-east1."
+  type        = string
+  default     = "aws-sa-east-1"
+}
+
+variable "neon_max_cu" {
+  description = "Teto do autoscaling da Neon em CU (1 CU = 1 vCPU e 4 GB)"
+  type        = number
+  default     = 1
+}
+
+variable "neon_suspend_seconds" {
+  description = "Segundos sem conexão até a Neon desligar. null = padrão do plano (300). Nos planos pagos aceita 60 ou mais."
+  type        = number
+  default     = null
+}
+
+variable "database_url_version" {
+  description = "Aumente para regravar a URL do banco no Secret Manager (ex.: depois de trocar a senha na Neon)"
+  type        = number
+  default     = 1
+}
+
 variable "db_tier" {
-  description = "Máquina do Cloud SQL"
+  description = "Máquina do Cloud SQL (só com database = cloudsql)"
   type        = string
   default     = "db-custom-1-3840"
 }
 
 variable "db_high_availability" {
-  description = "Cloud SQL regional (alta disponibilidade). Recomendado em prod."
+  description = "Cloud SQL regional (alta disponibilidade, só com database = cloudsql)"
   type        = bool
   default     = false
 }

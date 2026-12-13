@@ -4,6 +4,7 @@ resource "google_service_account" "api" {
 }
 
 resource "google_project_iam_member" "api_sql" {
+  count   = local.use_cloudsql ? 1 : 0
   project = var.project_id
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${google_service_account.api.email}"

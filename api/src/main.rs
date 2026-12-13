@@ -13,6 +13,7 @@ mod media;
 mod persona;
 mod routes;
 mod sse;
+mod warmup;
 
 use std::sync::Arc;
 
@@ -44,8 +45,11 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = Arc::new(Config::from_env()?);
+    // Conexões ociosas são fechadas logo: o Postgres serverless (Neon) só desliga sem conexões ativas.
     let db = PgPoolOptions::new()
         .max_connections(10)
+        .min_connections(0)
+        .idle_timeout(std::time::Duration::from_secs(60))
         .connect(&config.database_url)
         .await?;
     sqlx::migrate!("./migrations").run(&db).await?;

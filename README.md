@@ -12,7 +12,7 @@ Modelos open source por padrão (Qwen4 no servidor e Qwen 3.5 9B no Mac, Qwen3-T
 | `inference/` | Voz, imagem, vídeo e transcrição com modelos abertos | Python, FastAPI, PyTorch |
 | `app/` | App do usuário final, primeira versão para macOS | Flutter |
 | `backoffice/` | Painel de administração da plataforma | React + Vite (SPA) |
-| `infra/` | Infraestrutura no GCP | Terraform (Cloud Run com e sem GPU, Cloud SQL, Secret Manager, Artifact Registry) |
+| `infra/` | Infraestrutura no GCP | Terraform (Cloud Run com e sem GPU, Postgres Neon ou Cloud SQL, Secret Manager, Artifact Registry), tudo escala a zero |
 | `docs/` | Arquitetura e decisões | |
 
 Veja [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para o desenho completo e [infra/README.md](infra/README.md) para o deploy.

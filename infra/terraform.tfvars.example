@@ -3,6 +3,10 @@ region      = "southamerica-east1"
 environment = "dev"
 admin_email = "voce@exemplo.com"
 
+# Banco: neon (padrão, desliga sem uso; exporte NEON_API_KEY) ou cloudsql (ligado 24 h)
+# database    = "neon"
+# neon_org_id = "org-..."
+
 # Depois do primeiro build (veja infra/README.md):
 # api_image        = "southamerica-east1-docker.pkg.dev/meu-projeto-gcp/multua/api:<tag>"
 # backoffice_image = "southamerica-east1-docker.pkg.dev/meu-projeto-gcp/multua/backoffice:<tag>"
