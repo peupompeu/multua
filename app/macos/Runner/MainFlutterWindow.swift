@@ -95,7 +95,7 @@ final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDel
   private func voice() -> AVSpeechSynthesisVoice? {
     let pt = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "pt-BR" }
     return pt.first { $0.name.contains("Luciana") && $0.quality != .default }
-      ?? pt.first { $0.quality == .premium }
+      ?? pt.first { $0.quality.rawValue == 3 } // .premium (3) só existe como símbolo a partir do macOS 13
       ?? pt.first { $0.quality == .enhanced }
       ?? pt.first { $0.name.contains("Luciana") }
       ?? AVSpeechSynthesisVoice(language: "pt-BR")
