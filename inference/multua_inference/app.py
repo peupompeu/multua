@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import marking
+from .live import LiveVoice
 from .backends import decode_audio, decode_image, load_backend
 
 app = FastAPI(title="Multua inference", version="0.1.0")
@@ -24,6 +25,9 @@ backend = load_backend()
 WARM: dict[str, str] = {}
 
 
+live = LiveVoice(backend)
+
+
 @app.on_event("startup")
 def _warm_models() -> None:
     # Tudo que seria baixado ou carregado no primeiro uso é preparado já na subida,
@@ -32,7 +36,7 @@ def _warm_models() -> None:
     # a voz clonada. WARM_MODELS escolhe quais (padrão: todos; "none" desliga).
     if backend.name != "models":
         return
-    wanted = os.environ.get("WARM_MODELS", "speak,transcribe,voice")
+    wanted = os.environ.get("WARM_MODELS", "speak,live,transcribe,voice")
     if os.environ.get("WARM_VOICE") == "0" or wanted.strip() in ("", "none"):
         return
     order = [m.strip() for m in wanted.split(",") if m.strip()]
@@ -50,6 +54,7 @@ def _warm_all(order: list[str]) -> None:
         "transcribe": lambda: backend._load_whisper(),
         "voice": lambda: backend._load_tts(),
         "image": lambda: backend._load_flux(),
+        "live": lambda: live.load(),
     }
     for m in order:
         load = loaders.get(m)
@@ -117,7 +122,29 @@ def b64(data: bytes) -> str:
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "backend": backend.name, "modalities": backend.capabilities(), "warm": WARM}
+    return {"ok": True, "backend": backend.name, "modalities": backend.capabilities(), "warm": WARM,
+            "live": {"engine": live.engine, "model": live.model_id if live.engine == "mlx" else None}}
+
+
+class LiveSayIn(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    voice_key: str = Field(min_length=1, max_length=200)
+    ref_audio_b64: str | None = None
+    ref_text: str | None = None
+    clone_id: str | None = None
+    language: str = "Portuguese"
+
+
+@app.post("/v1/live/say", dependencies=[Depends(auth)])
+async def live_say(body: LiveSayIn) -> Out:
+    """Uma frase na voz clonada, para a conversa ao vivo. A referência só precisa
+    vir na primeira frase de cada voice_key; sem ela e sem cache, responde 409."""
+    if body.ref_audio_b64:
+        live.remember(body.voice_key, decode_audio(body.ref_audio_b64), body.ref_text)
+    elif not live.knows(body.voice_key):
+        raise HTTPException(409, "voz_desconhecida")
+    audio = await run_in_threadpool(live.say, body.voice_key, body.text, body.language)
+    return Out(mime="audio/wav", data_b64=b64(marking.mark_wav(audio.wav_bytes(), body.clone_id)))
 
 
 @app.post("/v1/voice", dependencies=[Depends(auth)])

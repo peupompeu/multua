@@ -5,6 +5,7 @@ import Speech
 
 class MainFlutterWindow: NSWindow {
   private var speech: SpeechBridge?
+  private var live: LiveBridge?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -14,6 +15,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     speech = SpeechBridge(messenger: flutterViewController.engine.binaryMessenger)
+    live = LiveBridge(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }
@@ -229,5 +231,238 @@ final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDel
     let out: [String: Any] = ["text": lastText, "path": fileURL?.path ?? ""]
     fileURL = nil
     return out
+  }
+}
+
+/// Conversa ao vivo com o clone: microfone sempre aberto (com cancelamento de eco,
+/// para o clone não ouvir a própria voz) e a fala tocada pelo mesmo motor de áudio.
+/// O reconhecimento roda no Mac e recomeça a cada vez que a pessoa termina de falar.
+final class LiveBridge: NSObject, FlutterStreamHandler {
+  private let methods: FlutterMethodChannel
+  private let events: FlutterEventChannel
+  private var sink: FlutterEventSink?
+
+  private let engine = AVAudioEngine()
+  private let player = AVAudioPlayerNode()
+  private let playFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
+  private var attached = false
+  private var running = false
+
+  private let lock = NSLock()
+  private var recognizer: SFSpeechRecognizer?
+  private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var task: SFSpeechRecognitionTask?
+  private var text = ""
+  private var turn = 0
+
+  private var waiting: [Int: FlutterResult] = [:]
+  private var nextPlay = 0
+
+  init(messenger: FlutterBinaryMessenger) {
+    methods = FlutterMethodChannel(name: "multua/live", binaryMessenger: messenger)
+    events = FlutterEventChannel(name: "multua/live/events", binaryMessenger: messenger)
+    super.init()
+    events.setStreamHandler(self)
+    methods.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result)
+    }
+  }
+
+  func onListen(withArguments _: Any?, eventSink: @escaping FlutterEventSink) -> FlutterError? {
+    sink = eventSink
+    return nil
+  }
+
+  func onCancel(withArguments _: Any?) -> FlutterError? {
+    sink = nil
+    return nil
+  }
+
+  private func send(_ e: [String: Any]) {
+    DispatchQueue.main.async { self.sink?(e) }
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "start":
+      do {
+        try start()
+        result(nil)
+      } catch {
+        result(FlutterError(code: "live", message: error.localizedDescription, details: nil))
+      }
+    case "next":
+      result(newTurn())
+    case "play":
+      play(args["path"] as? String ?? "", result: result)
+    case "stopPlaying":
+      stopPlaying()
+      result(nil)
+    case "stop":
+      stop()
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func start() throws {
+    if running { return }
+    guard let rec = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR")), rec.isAvailable else {
+      throw NSError(domain: "multua", code: 1, userInfo: [
+        NSLocalizedDescriptionKey: "o reconhecimento de fala em português não está disponível neste Mac",
+      ])
+    }
+    recognizer = rec
+    let input = engine.inputNode
+    // Cancelamento de eco: o que sai pelo alto-falante (a voz do clone) é tirado
+    // do microfone, e a pessoa pode interromper falando por cima.
+    try? input.setVoiceProcessingEnabled(true)
+    if !attached {
+      engine.attach(player)
+      engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+      attached = true
+    }
+    let format = input.outputFormat(forBus: 0)
+    input.removeTap(onBus: 0)
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+      guard let self else { return }
+      self.lock.lock()
+      let req = self.request
+      self.lock.unlock()
+      req?.append(buffer)
+      if let ch = buffer.floatChannelData?[0] {
+        let n = Int(buffer.frameLength)
+        var sum: Float = 0
+        for i in 0..<n { sum += ch[i] * ch[i] }
+        let rms = sqrt(sum / Float(max(n, 1)))
+        let db = 20 * log10(max(rms, 0.000_01))
+        self.send(["type": "level", "value": Double(min(max((db + 50) / 50, 0), 1))])
+      }
+    }
+    engine.prepare()
+    try engine.start()
+    player.play()
+    running = true
+    _ = newTurn()
+  }
+
+  /// Fecha o turno atual (devolve o que a pessoa disse) e já começa a ouvir o próximo.
+  private func newTurn() -> String {
+    lock.lock()
+    let said = text
+    request?.endAudio()
+    task?.cancel()
+    text = ""
+    turn += 1
+    let current = turn
+    guard running, let rec = recognizer else {
+      request = nil
+      task = nil
+      lock.unlock()
+      return said
+    }
+    let req = SFSpeechAudioBufferRecognitionRequest()
+    req.shouldReportPartialResults = true
+    if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+    request = req
+    lock.unlock()
+    task = rec.recognitionTask(with: req) { [weak self] res, err in
+      guard let self else { return }
+      self.lock.lock()
+      let stale = current != self.turn
+      if !stale, let res { self.text = res.bestTranscription.formattedString }
+      let t = self.text
+      self.lock.unlock()
+      if stale { return }
+      if let res {
+        self.send(["type": res.isFinal ? "final" : "partial", "text": t])
+      }
+      // O reconhecimento encerra sozinho depois de um tempo em silêncio: recomeça.
+      if (err != nil || res?.isFinal == true) && t.isEmpty && self.running {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+          if current == self.turn { _ = self.newTurn() }
+        }
+      }
+    }
+    return said
+  }
+
+  private func play(_ path: String, result: @escaping FlutterResult) {
+    guard running else {
+      result(false)
+      return
+    }
+    do {
+      let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+      guard let src = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
+        result(false)
+        return
+      }
+      try file.read(into: src)
+      let buffer = try convert(src)
+      let id = nextPlay
+      nextPlay += 1
+      waiting[id] = result
+      player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        DispatchQueue.main.async {
+          if let r = self?.waiting.removeValue(forKey: id) { r(true) }
+        }
+      }
+      if !player.isPlaying { player.play() }
+    } catch {
+      result(FlutterError(code: "play", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  private func convert(_ src: AVAudioPCMBuffer) throws -> AVAudioPCMBuffer {
+    if src.format == playFormat { return src }
+    guard let conv = AVAudioConverter(from: src.format, to: playFormat) else {
+      throw NSError(domain: "multua", code: 2, userInfo: [NSLocalizedDescriptionKey: "formato de áudio não suportado"])
+    }
+    let ratio = playFormat.sampleRate / src.format.sampleRate
+    let cap = AVAudioFrameCount(Double(src.frameLength) * ratio) + 1024
+    guard let out = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: cap) else {
+      throw NSError(domain: "multua", code: 3, userInfo: [NSLocalizedDescriptionKey: "sem memória para o áudio"])
+    }
+    var given = false
+    var err: NSError?
+    conv.convert(to: out, error: &err) { _, status in
+      if given {
+        status.pointee = .endOfStream
+        return nil
+      }
+      given = true
+      status.pointee = .haveData
+      return src
+    }
+    if let err { throw err }
+    return out
+  }
+
+  /// Para a fala na hora (a pessoa interrompeu). Quem esperava recebe false.
+  private func stopPlaying() {
+    let pending = waiting
+    waiting.removeAll()
+    player.stop()
+    if running { player.play() }
+    for (_, r) in pending { r(false) }
+  }
+
+  private func stop() {
+    stopPlaying()
+    running = false
+    engine.inputNode.removeTap(onBus: 0)
+    if engine.isRunning { engine.stop() }
+    lock.lock()
+    request?.endAudio()
+    task?.cancel()
+    request = nil
+    task = nil
+    text = ""
+    turn += 1
+    lock.unlock()
+    try? engine.inputNode.setVoiceProcessingEnabled(false)
   }
 }

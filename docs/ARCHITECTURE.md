@@ -114,3 +114,10 @@ API: `POST /clone/interview/start` cria o clone ainda sem `onboarded_at` e liga 
 - Nada é baixado na hora de usar: o app começa a instalar o modelo do Mac ao abrir (antes do login) e mostra o progresso discretamente no onboarding; a inferência aquece, na subida, a voz do Multua, a transcrição e a voz clonada (`WARM_MODELS`, padrão `speak,transcribe,voice`; `none` desliga). `/health` mostra o estado de cada uma em `warm`.
 - `clones.privacy_consented_at` (migração 0007) marca a autorização única. Com ela, toda fonte sem escolha registrada vale como ligada, inclusive fontes novas. Quem já tinha clone autoriza com um toque em Privacidade (`POST /clone/privacy`).
 - A seção "Aprender" do app passou a se chamar "Sua voz".
+
+## Ligação com o próprio clone (voz ao vivo)
+
+- Em Conversar, "Ligar" abre uma ligação: o Mac ouve com o reconhecimento de fala local, o modelo (do Mac ou da nuvem) responde em streaming, cada frase pronta vira áudio na voz clonada (`POST /clone/live/say`) e toca enquanto a próxima é gerada.
+- Fim de fala: 0,9 s sem mudança no texto reconhecido. Falar por cima (2 palavras ou mais) interrompe o clone na hora. O microfone usa o cancelamento de eco do macOS (voice processing) e a voz toca pelo mesmo motor de áudio (`LiveBridge` no Swift, canal `multua/live`).
+- A inferência guarda a voz por `voice_key` (id da referência): só a primeira frase leva o áudio de referência; se ela não conhece a chave, responde 409 e a API reenvia. Referência preferida: leitura guiada (texto exato), depois a conversa de apresentação.
+- Motor da voz ao vivo: no Mac com Apple Silicon, Qwen3-TTS em MLX (`pip install -e '.[models,mac]'`, `LIVE_TTS_MODEL`, padrão `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16`); fora dele, o motor de voz do backend. Sem a voz da pessoa (falta amostra, identidade ou consentimento) a ligação segue com a voz do Multua e diz por quê.

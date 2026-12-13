@@ -136,3 +136,15 @@ def test_pronounce_stresses_mul():
 
     assert pronounce("Eu sou o Multua. MULTUA!") == "Eu sou o Múwtua. Múwtua!"
     assert pronounce("multuação") == "multuação"
+
+
+def test_live_say_caches_reference_per_voice_key():
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros(16000, dtype=np.float32) + 0.01, 16000, format="WAV")
+    ref = base64.b64encode(buf.getvalue()).decode()
+    assert client.post("/v1/live/say", json={"text": "Oi.", "voice_key": "k-nova"}).status_code == 409
+    first = client.post("/v1/live/say", json={"text": "Oi, sou eu.", "voice_key": "k1", "ref_audio_b64": ref})
+    assert first.status_code == 200 and first.json()["mime"] == "audio/wav"
+    again = client.post("/v1/live/say", json={"text": "E agora sem referência.", "voice_key": "k1"})
+    assert again.status_code == 200
+    assert client.get("/health").json()["live"]["engine"] == "backend"

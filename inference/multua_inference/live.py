@@ -1,0 +1,102 @@
+"""Voz clonada para a conversa ao vivo: a pessoa fala com o próprio clone e ele
+responde na voz dela, frase a frase.
+
+O que importa aqui é o atraso. Por isso:
+- a referência de voz é guardada uma vez por `voice_key` e reaproveitada em toda
+  frase (a API só manda o áudio de referência na primeira vez);
+- no Mac com Apple Silicon usa o Qwen3-TTS em MLX (mlx-audio), bem mais rápido
+  que o PyTorch na CPU; nos outros lugares cai no motor de voz do backend.
+
+LIVE_TTS_ENGINE: auto (padrão), mlx ou backend.
+LIVE_TTS_MODEL: modelo MLX (padrão mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16).
+"""
+
+from __future__ import annotations
+
+import os
+import platform
+import tempfile
+import threading
+from collections import OrderedDict
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from .backends import Audio
+
+MAX_VOICES = 8
+
+
+def _mlx_available() -> bool:
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        return False
+    try:
+        import mlx_audio  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+class LiveVoice:
+    def __init__(self, backend) -> None:
+        self.backend = backend
+        self._voices: OrderedDict[str, tuple[Audio, str | None, Path]] = OrderedDict()
+        self._lock = threading.Lock()
+        self._model = None
+        engine = os.environ.get("LIVE_TTS_ENGINE", "auto")
+        if backend.name != "models":
+            engine = "backend"
+        elif engine == "auto":
+            engine = "mlx" if _mlx_available() else "backend"
+        self.engine = engine
+        self.model_id = os.environ.get("LIVE_TTS_MODEL", "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16")
+        self._tmp = Path(tempfile.mkdtemp(prefix="multua-live-"))
+
+    # Referências ------------------------------------------------------------
+
+    def knows(self, key: str) -> bool:
+        return key in self._voices
+
+    def remember(self, key: str, ref: Audio, ref_text: str | None) -> None:
+        # Referência longa só atrasa: 12 s bastam para o timbre.
+        n = int(ref.sr * 12)
+        ref = Audio(ref.samples[:n], ref.sr)
+        path = self._tmp / f"{abs(hash(key))}.wav"
+        sf.write(path, ref.samples, ref.sr)
+        with self._lock:
+            self._voices[key] = (ref, (ref_text or None), path)
+            self._voices.move_to_end(key)
+            while len(self._voices) > MAX_VOICES:
+                _, (_, _, old) = self._voices.popitem(last=False)
+                old.unlink(missing_ok=True)
+
+    # Síntese ----------------------------------------------------------------
+
+    def load(self) -> None:
+        if self.engine == "mlx":
+            self._load_mlx()
+
+    def _load_mlx(self):
+        with self._lock:
+            if self._model is None:
+                from mlx_audio.tts.utils import load_model
+
+                self._model = load_model(self.model_id)
+        return self._model
+
+    def say(self, key: str, text: str, language: str = "Portuguese") -> Audio:
+        ref, ref_text, path = self._voices[key]
+        if self.engine == "mlx":
+            return self._say_mlx(path, ref_text, text, language)
+        return self.backend.voice(text, language, ref, ref_text)
+
+    def _say_mlx(self, path: Path, ref_text: str | None, text: str, language: str) -> Audio:
+        model = self._load_mlx()
+        # O Qwen3-TTS detecta o idioma pelo texto; a referência dá o timbre.
+        results = list(model.generate(text=text, ref_audio=str(path), ref_text=ref_text))
+        parts = [np.asarray(r.audio, dtype=np.float32).reshape(-1) for r in results if r.audio is not None]
+        if not parts:
+            raise ValueError("a voz não gerou áudio")
+        sr = int(getattr(results[0], "sample_rate", 0) or getattr(model, "sample_rate", 24000))
+        return Audio(np.concatenate(parts), sr)

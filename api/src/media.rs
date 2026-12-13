@@ -275,6 +275,39 @@ impl Inference {
         Ok(base64::engine::general_purpose::STANDARD.decode(b)?)
     }
 
+    /// Uma frase na voz clonada (conversa ao vivo). `None` quando o serviço ainda
+    /// não guardou essa voz: aí a chamada se repete com a referência.
+    pub async fn live_say(
+        &self,
+        text: &str,
+        voice_key: &str,
+        reference: Option<(&[u8], Option<&str>)>,
+        clone_id: &str,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut body = serde_json::json!({ "text": text, "voice_key": voice_key, "clone_id": clone_id });
+        if let Some((data, transcript)) = reference {
+            body["ref_audio_b64"] = b64.encode(data).into();
+            body["ref_text"] = transcript.into();
+        }
+        let mut req = self.http.post(format!("{}/v1/live/say", self.base_url)).json(&body);
+        if let Some(t) = &self.token {
+            req = req.bearer_auth(t);
+        }
+        let res = req.send().await?;
+        if res.status() == reqwest::StatusCode::CONFLICT {
+            return Ok(None);
+        }
+        if !res.status().is_success() {
+            let status = res.status();
+            let text = res.text().await.unwrap_or_default();
+            anyhow::bail!("inferência respondeu {status}: {}", text.chars().take(300).collect::<String>());
+        }
+        let g: Generated = res.json().await?;
+        Ok(Some(b64.decode(g.data_b64)?))
+    }
+
     pub async fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String> {
         use base64::Engine;
         let mut req = self.http.post(format!("{}/v1/transcribe", self.base_url)).json(&serde_json::json!({

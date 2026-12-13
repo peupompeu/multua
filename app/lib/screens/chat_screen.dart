@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../local_llm.dart';
+import '../native/native.dart';
+import 'live_call_screen.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/presence.dart';
@@ -106,6 +108,20 @@ class _ChatScreenState extends State<ChatScreen> {
     } else {
       yield* widget.api.sendMessage(_conversation!.id, text);
     }
+  }
+
+  /// Conversa por voz, em tempo real, com o clone falando na sua voz.
+  Future<void> _call() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => LiveCallScreen(
+          api: widget.api,
+          local: widget.local,
+          clone: widget.clone,
+        ),
+      ),
+    );
   }
 
   Future<void> _send() async {
@@ -285,6 +301,19 @@ class _ChatScreenState extends State<ChatScreen> {
                 icon: _local ? Icons.laptop_mac : Icons.cloud_outlined,
               ),
               const SizedBox(width: 8),
+              if (LiveAudio.available)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    onPressed: _sending ? null : _call,
+                    icon: const Icon(Icons.call, size: 18),
+                    label: const Text('Ligar'),
+                  ),
+                ),
               IconButton(
                 tooltip: 'Nova conversa',
                 onPressed: _newConversation,

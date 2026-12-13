@@ -305,3 +305,44 @@ class Speech {
     return Heard(r?['text'] as String? ?? '', audio);
   }
 }
+
+/// Conversa ao vivo: microfone aberto com cancelamento de eco, reconhecimento no
+/// Mac por turno e a voz do clone tocada pelo mesmo motor de áudio.
+class LiveAudio {
+  static const _m = MethodChannel('multua/live');
+  static const _e = EventChannel('multua/live/events');
+  static bool get available => Platform.isMacOS;
+
+  Stream<SpeechEvent>? _events;
+  Stream<SpeechEvent> get events =>
+      _events ??= _e.receiveBroadcastStream().map<SpeechEvent>((e) {
+        final m = (e as Map).cast<String, dynamic>();
+        return switch (m['type']) {
+          'level' => SpeechLevel((m['value'] as num).toDouble()),
+          'error' => SpeechError(m['message'] as String? ?? 'erro'),
+          _ => SpeechPartial(m['text'] as String? ?? ''),
+        };
+      }).asBroadcastStream();
+
+  Future<void> start() => _m.invokeMethod('start');
+
+  /// Fecha o turno e devolve o que a pessoa disse; já volta a ouvir.
+  Future<String> next() async => await _m.invokeMethod<String>('next') ?? '';
+
+  /// Põe um WAV na fila de fala; volta quando ele termina (false se interrompido).
+  Future<bool> play(Uint8List wav) async {
+    final dir = await (await getTemporaryDirectory()).create(recursive: true);
+    final f = File(
+      '${dir.path}/multua-ao-vivo-${DateTime.now().microsecondsSinceEpoch}.wav',
+    );
+    await f.writeAsBytes(wav);
+    try {
+      return await _m.invokeMethod<bool>('play', {'path': f.path}) ?? false;
+    } finally {
+      if (f.existsSync()) f.deleteSync();
+    }
+  }
+
+  Future<void> stopPlaying() => _m.invokeMethod('stopPlaying');
+  Future<void> stop() => _m.invokeMethod('stop');
+}

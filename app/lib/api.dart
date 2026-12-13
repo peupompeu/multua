@@ -151,6 +151,29 @@ class Api {
     return res.bodyBytes;
   }
 
+  /// Uma frase na voz clonada da pessoa (conversa ao vivo). Devolve WAV.
+  Future<Uint8List> liveSay(String text) async {
+    final res = await _http
+        .post(
+          Uri.parse('$apiUrl/clone/live/say'),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({'text': text}),
+        )
+        .timeout(const Duration(seconds: 40));
+    if (res.statusCode >= 400) {
+      var msg = 'sua voz não respondeu';
+      try {
+        final e = (jsonDecode(res.body) as Map)['error'] as Map;
+        final reasons = (e['reasons'] as List?)?.cast<String>();
+        msg = reasons != null && reasons.isNotEmpty
+            ? reasons.join('; ')
+            : e['message'] as String? ?? msg;
+      } catch (_) {}
+      throw ApiException(res.statusCode, msg);
+    }
+    return res.bodyBytes;
+  }
+
   Future<CloneProfile> interviewFinish(
     List<Map<String, String>> history,
   ) async => CloneProfile.fromJson(

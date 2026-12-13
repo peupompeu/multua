@@ -48,3 +48,13 @@ class Speech {
   Future<void> listen() async => throw _off();
   Future<Heard> stopListening() async => Heard('', null);
 }
+
+class LiveAudio {
+  static bool get available => false;
+  Stream<SpeechEvent> get events => const Stream.empty();
+  Future<void> start() async => throw _off();
+  Future<String> next() async => '';
+  Future<bool> play(Uint8List wav) async => false;
+  Future<void> stopPlaying() async {}
+  Future<void> stop() async {}
+}
