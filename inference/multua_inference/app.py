@@ -52,7 +52,8 @@ def _warm_all(order: list[str]) -> None:
     loaders = {
         "speak": lambda: backend.speak("Oi.", "pf_dora", 1.0),
         "transcribe": lambda: backend._load_whisper(),
-        "voice": lambda: backend._load_tts(),
+        # No Mac com MLX a voz clonada do Estúdio usa o mesmo modelo da ligação.
+        "voice": lambda: live.load() if live.engine == "mlx" else backend._load_tts(),
         "image": lambda: backend._load_flux(),
         "live": lambda: live.load(),
     }
@@ -149,7 +150,14 @@ async def live_say(body: LiveSayIn) -> Out:
 
 @app.post("/v1/voice", dependencies=[Depends(auth)])
 async def voice(body: VoiceIn) -> Out:
-    audio = await run_in_threadpool(backend.voice, body.text, body.language, decode_audio(body.ref_audio_b64), body.ref_text)
+    ref = decode_audio(body.ref_audio_b64)
+    if live.engine == "mlx":
+        # qwen-tts (torch) não convive com o transformers do mlx-audio; no Mac a voz vai pelo MLX.
+        key = f"estudio:{body.clone_id or hash(body.ref_audio_b64)}"
+        live.remember(key, ref, body.ref_text)
+        audio = await run_in_threadpool(live.say, key, body.text, body.language)
+    else:
+        audio = await run_in_threadpool(backend.voice, body.text, body.language, ref, body.ref_text)
     return Out(mime="audio/wav", data_b64=b64(marking.mark_wav(audio.wav_bytes(), body.clone_id)))
 
 
