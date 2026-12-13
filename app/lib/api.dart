@@ -117,11 +117,14 @@ class Api {
   );
 
   // Conversa de apresentação (onboarding por voz)
-  Future<Map<String, dynamic>> interviewStart({String? displayName}) async =>
-      await _send('POST', '/clone/interview/start', {
-        'accept': true,
-        'display_name': ?displayName,
-      });
+  Future<Map<String, dynamic>> interviewStart({
+    String? displayName,
+    bool privacy = false,
+  }) async => await _send('POST', '/clone/interview/start', {
+    'accept': true,
+    'privacy': privacy,
+    'display_name': ?displayName,
+  });
   Future<Map<String, dynamic>> interviewTurn(
     List<Map<String, String>> history, {
     String? transcript,

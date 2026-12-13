@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../local_llm.dart';
+import '../runtime/types.dart';
 import '../models.dart';
 import '../native/native.dart';
 import '../theme.dart';
@@ -22,10 +24,14 @@ class VoiceOnboardingScreen extends StatefulWidget {
     required this.api,
     required this.user,
     required this.onCreated,
+    this.local,
   });
   final Api api;
   final User user;
   final VoidCallback onCreated;
+
+  /// Modelo do Mac: o app já instala enquanto a pessoa conversa.
+  final LocalLlm? local;
 
   @override
   State<VoiceOnboardingScreen> createState() => _VoiceOnboardingScreenState();
@@ -85,7 +91,10 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     });
     try {
       if (voice) {
+        // Uma autorização só: microfone e reconhecimento de fala agora, fotos
+        // junto, para nada pedir permissão de novo no meio do uso.
         _nativeStt = await _speech.authorize();
+        unawaited(requestPhotos().catchError((_) => false));
         if (!_nativeStt && !await _recorder.allowed) {
           throw NativeUnavailable(
             'o Multua não tem permissão para usar o microfone; ative em Ajustes do Sistema, Privacidade e Segurança, Microfone',
@@ -93,7 +102,10 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
         }
         _sub = _speech.events.listen(_onSpeech);
       }
-      final r = await widget.api.interviewStart(displayName: _name.text.trim());
+      final r = await widget.api.interviewStart(
+        displayName: _name.text.trim(),
+        privacy: true,
+      );
       _turns = (r['turns'] as num?)?.toInt() ?? 7;
       await _say(r['reply'] as String);
     } catch (e) {
@@ -356,22 +368,22 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
       key: const ValueKey('intro'),
       mainAxisSize: MainAxisSize.min,
       children: [
-        _orb(wide ? 200 : 140),
-        const SizedBox(height: 24),
+        _orb(wide ? 180 : 130),
+        const SizedBox(height: 22),
         Text(
           'Vamos conversar',
           style: MultuaType.pageTitle.copyWith(fontSize: 40),
           textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Text(
           Speech.available
-              ? 'Nada de formulário. Eu pergunto em voz alta e você responde falando, do seu jeito, por uns cinco minutos. Enquanto você fala, já aprendo seu tom, seu ritmo e suas expressões.'
-              : 'Nada de formulário: um papo rápido, uma pergunta por vez. No app do Mac essa conversa é por voz.',
+              ? 'Eu pergunto em voz alta, você responde falando. Em cinco minutos já aprendo seu tom e seu jeito.'
+              : 'Um papo rápido, uma pergunta por vez. No app do Mac essa conversa é por voz.',
           style: MultuaType.lead,
           textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 24),
         SizedBox(
           width: 320,
           child: TextField(
@@ -382,30 +394,34 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 24),
+        const _PrivacyCard(),
+        const SizedBox(height: 20),
         if (_error != null) ...[
-          Text(_error!, style: const TextStyle(color: MultuaColors.error)),
+          Text(
+            _error!,
+            style: const TextStyle(color: MultuaColors.error),
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 12),
         ],
         SizedBox(
           width: 320,
-          child: FilledButton.icon(
+          child: FilledButton(
             onPressed: () => _start(voice: Speech.available),
-            icon: Icon(Speech.available ? Icons.mic_none : Icons.chat_outlined),
-            label: Text(Speech.available ? 'Começar a conversa' : 'Começar'),
+            child: const Text('Autorizar e começar'),
           ),
         ),
-        if (Speech.available)
-          TextButton(
-            onPressed: () => _start(voice: false),
-            child: const Text('Prefiro escrever'),
-          ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         const Text(
-          'Gravo só enquanto você responde. As respostas viram amostras do seu clone e podem ser apagadas em Aprender.',
+          'Dá para desligar qualquer item depois, em Privacidade.',
           style: TextStyle(color: MultuaColors.dim, fontSize: 13),
           textAlign: TextAlign.center,
         ),
+        if (widget.local != null) ...[
+          const SizedBox(height: 18),
+          _Preparing(widget.local!.runtime),
+        ],
       ],
     );
   }
@@ -503,11 +519,6 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
                 onPressed: () => _endTurn(typed: _typed.text),
                 child: const Text('Responder'),
               ),
-            if (_stage == _Stage.speaking && _voice)
-              OutlinedButton(
-                onPressed: () => _speech.stopSpeaking(),
-                child: const Text('Pular fala'),
-              ),
             if (_stage == _Stage.error)
               FilledButton(
                 onPressed: () {
@@ -518,7 +529,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
                 },
                 child: const Text('Tentar de novo'),
               ),
-            if (_voice && _stage != _Stage.finishing)
+            if (_voice && _stage == _Stage.error)
               TextButton(
                 onPressed: _switchToText,
                 child: const Text('Prefiro escrever'),
@@ -531,6 +542,108 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// O que a autorização única libera, em três linhas.
+class _PrivacyCard extends StatelessWidget {
+  const _PrivacyCard();
+
+  static const _items = [
+    (
+      Icons.graphic_eq,
+      'Aprender com você',
+      'Sua voz, seu rosto, sua letra e as mensagens que você envia.',
+    ),
+    (
+      Icons.auto_awesome_outlined,
+      'Criar como você',
+      'Voz, imagem, vídeo e letra, só quando você pedir e com marca de conteúdo sintético.',
+    ),
+    (
+      Icons.lock_outline,
+      'Só para o seu clone',
+      'Nada é vendido nem usado para treinar outros modelos. Assinaturas nunca são copiadas.',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 440,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      decoration: BoxDecoration(
+        border: Border.all(color: MultuaColors.hairline),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (icon, title, detail) in _items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(icon, size: 18, color: MultuaColors.white),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$title. ',
+                            style: const TextStyle(
+                              color: MultuaColors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          TextSpan(
+                            text: detail,
+                            style: const TextStyle(color: MultuaColors.muted),
+                          ),
+                        ],
+                      ),
+                      style: const TextStyle(fontSize: 14, height: 1.4),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Uma linha discreta com o preparo do modelo do Mac, que acontece enquanto a
+/// pessoa conversa. Some quando está pronto.
+class _Preparing extends StatelessWidget {
+  const _Preparing(this.runtime);
+  final LocalRuntimeBase runtime;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: runtime,
+      builder: (context, _) {
+        final p = runtime.progress;
+        final text = switch (runtime.phase) {
+          RuntimePhase.downloadingModel || RuntimePhase.downloadingServer =>
+            'Preparando o Multua neste Mac${p == null ? '' : ': ${(p * 100).round()}%'}',
+          RuntimePhase.preparing ||
+          RuntimePhase.starting => 'Ligando o modelo neste Mac',
+          RuntimePhase.ready => 'Pronto neste Mac',
+          _ => null,
+        };
+        if (text == null) return const SizedBox.shrink();
+        return Text(
+          text,
+          style: const TextStyle(color: MultuaColors.dim, fontSize: 12),
+          textAlign: TextAlign.center,
+        );
+      },
     );
   }
 }

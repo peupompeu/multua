@@ -30,9 +30,8 @@ class TodayScreen extends StatefulWidget {
 }
 
 class _TodayScreenState extends State<TodayScreen> {
-  int _samples = 0, _conversations = 0, _pending = 0, _references = 0;
+  int _samples = 0, _conversations = 0, _pending = 0;
   List<Integration> _integrations = [];
-  Set<String> _consents = {};
   bool _loaded = false;
 
   @override
@@ -56,21 +55,13 @@ class _TodayScreenState extends State<TodayScreen> {
       safe(api.conversations()),
       safe(api.integrations()),
       safe(api.drafts()),
-      safe(api.consents()),
-      safe(api.references()),
     ]);
     if (!mounted) return;
-    final consents = r[4] as Map<String, dynamic>?;
     setState(() {
       _samples = (r[0] as List?)?.length ?? 0;
       _conversations = (r[1] as List?)?.length ?? 0;
       _integrations = (r[2] as List<Integration>?) ?? [];
       _pending = (r[3] as List?)?.length ?? 0;
-      _references = (r[5] as List?)?.length ?? 0;
-      _consents = {
-        for (final c in (consents?['consents'] as List? ?? []))
-          if (c['revoked_at'] == null) c['modality'] as String,
-      };
       _loaded = true;
     });
   }
@@ -127,11 +118,11 @@ class _TodayScreenState extends State<TodayScreen> {
         Section.channels,
       ),
       (
-        'Libere voz e rosto',
+        'Verifique sua identidade',
         widget.user.identityStatus == 'verified'
-            ? '${_consents.length} de 3 consentimentos, ${plural(_references, 'referência')}'
-            : 'Verifique a identidade e autorize cada mídia',
-        widget.user.identityStatus == 'verified' && _consents.isNotEmpty,
+            ? 'Voz, imagem e vídeo liberados'
+            : 'Necessária para gerar voz, imagem e vídeo',
+        widget.user.identityStatus == 'verified',
         Section.privacy,
       ),
     ];

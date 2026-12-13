@@ -119,6 +119,7 @@ class _RootState extends State<Root> {
       return VoiceOnboardingScreen(
         api: widget.api,
         user: user,
+        local: _local,
         onCreated: _refresh,
       );
     }

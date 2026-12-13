@@ -20,21 +20,50 @@ app = FastAPI(title="Multua inference", version="0.1.0")
 backend = load_backend()
 
 
+# Estado do aquecimento de cada modelo: "esperando", "carregando", "pronto" ou o erro.
+WARM: dict[str, str] = {}
+
+
 @app.on_event("startup")
-def _warm_voice() -> None:
-    # A primeira fala carrega o Kokoro (~15 s); aquece em segundo plano para a
-    # conversa de apresentação não começar em silêncio.
-    if backend.name == "models" and os.environ.get("WARM_VOICE", "1") == "1":
-        import threading
+def _warm_models() -> None:
+    # Tudo que seria baixado ou carregado no primeiro uso é preparado já na subida,
+    # em segundo plano, enquanto a pessoa entra e faz a conversa de apresentação:
+    # primeiro a voz do Multua (a conversa começa falando), depois a transcrição e
+    # a voz clonada. WARM_MODELS escolhe quais (padrão: todos; "none" desliga).
+    if backend.name != "models":
+        return
+    wanted = os.environ.get("WARM_MODELS", "speak,transcribe,voice")
+    if os.environ.get("WARM_VOICE") == "0" or wanted.strip() in ("", "none"):
+        return
+    order = [m.strip() for m in wanted.split(",") if m.strip()]
+    for m in order:
+        WARM[m] = "esperando"
 
-        threading.Thread(target=lambda: _try_warm(), daemon=True).start()
+    import threading
+
+    threading.Thread(target=_warm_all, args=(order,), daemon=True).start()
 
 
-def _try_warm() -> None:
-    try:
-        backend.speak("Oi.", "pf_dora", 1.0)
-    except Exception:  # noqa: BLE001 - aquecer é opcional
-        pass
+def _warm_all(order: list[str]) -> None:
+    loaders = {
+        "speak": lambda: backend.speak("Oi.", "pf_dora", 1.0),
+        "transcribe": lambda: backend._load_whisper(),
+        "voice": lambda: backend._load_tts(),
+        "image": lambda: backend._load_flux(),
+    }
+    for m in order:
+        load = loaders.get(m)
+        if load is None:
+            WARM[m] = "desconhecido"
+            continue
+        WARM[m] = "carregando"
+        try:
+            load()
+            WARM[m] = "pronto"
+        except Exception as e:  # noqa: BLE001 - aquecer é opcional; o uso tenta de novo
+            WARM[m] = f"falhou: {e}"[:200]
+
+
 TOKEN = os.environ.get("INFERENCE_TOKEN", "")
 
 
@@ -88,7 +117,7 @@ def b64(data: bytes) -> str:
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "backend": backend.name, "modalities": backend.capabilities()}
+    return {"ok": True, "backend": backend.name, "modalities": backend.capabilities(), "warm": WARM}
 
 
 @app.post("/v1/voice", dependencies=[Depends(auth)])

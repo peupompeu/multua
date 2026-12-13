@@ -34,6 +34,7 @@ class PrivacyScreen extends StatefulWidget {
 
 class _PrivacyScreenState extends State<PrivacyScreen> {
   Map<String, dynamic>? _data;
+  List<AbsorbSource> _sources = [];
 
   @override
   void initState() {
@@ -43,7 +44,20 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
 
   Future<void> _load() async {
     final d = await widget.api.consents();
-    if (mounted) setState(() => _data = d);
+    AbsorbState? a;
+    try {
+      a = await widget.api.sources();
+    } on Object {
+      // Sem a lista de fontes a tela ainda mostra as mídias.
+    }
+    if (mounted) {
+      setState(() {
+        _data = d;
+        if (a != null) {
+          _sources = a.sources.where((s) => s.channel == null).toList();
+        }
+      });
+    }
   }
 
   Set<String> get _active => {
@@ -68,13 +82,13 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     if (!on) {
       return _run(
         () => widget.api.revokeConsent(modality),
-        'Consentimento de ${label.toLowerCase()} revogado.',
+        '$label desligado.',
       );
     }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Autorizar ${label.toLowerCase()} sintética'),
+        title: Text('Religar ${label.toLowerCase()}'),
         content: SizedBox(
           width: 440,
           child: Text(
@@ -125,7 +139,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
         const PageHeader(
           eyebrow: 'Privacidade',
           title: 'Você no controle',
-          lead: 'O clone só usa sua voz e seu rosto com identidade verificada e autorização por tipo de mídia. Tudo fica registrado.',
+          lead: 'Você autorizou tudo no começo. Aqui desliga o que quiser, quando quiser. Tudo fica registrado.',
         ),
         const SizedBox(height: 28),
         Reveal(
@@ -199,8 +213,8 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
         Reveal(
           index: 2,
           child: Panel(
-            eyebrow: '${_active.length} de 3',
-            title: 'Consentimentos',
+            eyebrow: '${_active.length} de ${_modalities.length}',
+            title: 'Criar como você',
             padding: EdgeInsets.zero,
             child: Column(
               children: [
@@ -253,9 +267,39 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
             ),
           ),
         ),
+        if (_sources.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Reveal(
+            index: 3,
+            child: Panel(
+              eyebrow:
+                  '${_sources.where((s) => s.enabled).length} de ${_sources.length}',
+              title: 'Aprender com você',
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (var i = 0; i < _sources.length; i++)
+                    _SwitchRow(
+                      first: i == 0,
+                      title: _sources[i].name,
+                      detail: _sources[i].detail,
+                      value: _sources[i].enabled,
+                      onChanged: (v) => _run(
+                        () =>
+                            widget.api.setSource(_sources[i].id, v, accept: v),
+                        v
+                            ? '${_sources[i].name} ligado.'
+                            : '${_sources[i].name} desligado.',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         Reveal(
-          index: 3,
+          index: 4,
           child: Panel(
             eyebrow: 'Sempre',
             title: 'Regras que o clone segue',
@@ -316,6 +360,52 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.first,
+    required this.title,
+    required this.detail,
+    required this.value,
+    required this.onChanged,
+  });
+  final bool first;
+  final String title, detail;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
+      decoration: BoxDecoration(
+        border: first
+            ? null
+            : const Border(top: BorderSide(color: MultuaColors.hairline)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  detail,
+                  style: const TextStyle(color: MultuaColors.dim, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
     );
   }
 }

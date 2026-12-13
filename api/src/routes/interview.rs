@@ -15,6 +15,7 @@ use crate::absorb::{self, Item};
 use crate::auth::{self, AuthUser};
 use crate::claude::ChatTurn;
 use crate::error::{AppError, AppResult};
+use crate::media::Modality;
 
 pub const SOURCE: &str = "interview";
 /// Quantas respostas da pessoa antes de encerrar.
@@ -91,6 +92,11 @@ async fn clone_for_interview(st: &AppState, u: &auth::User) -> AppResult<Clone> 
 pub struct StartBody {
     pub accept: bool,
     pub display_name: Option<String>,
+    /// Autorização única de privacidade do onboarding: libera de uma vez todas as
+    /// mídias sintéticas e todas as fontes de aprendizado. A pessoa desliga o que
+    /// quiser depois, em Privacidade.
+    #[serde(default)]
+    pub privacy: bool,
 }
 
 pub async fn start(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<StartBody>) -> AppResult<Json<Value>> {
@@ -122,8 +128,50 @@ pub async fn start(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): J
     .bind(&st.config.consent_terms_version)
     .execute(&st.db)
     .await?;
+    if b.privacy {
+        accept_all(&st, u.id, c.id).await?;
+        auth::audit(&st.db, Some(u.id), "privacy.accept_all", Some(c.id.to_string()), json!({})).await;
+    }
     auth::audit(&st.db, Some(u.id), "interview.start", Some(c.id.to_string()), json!({})).await;
     Ok(Json(json!({ "clone_id": c.id, "reply": opening(&c.display_name), "turns": TURNS })))
+}
+
+/// Grava, numa transação, o consentimento de cada mídia e liga todas as fontes de
+/// aprendizado (as de canal já nascem ligadas). Repetir não duplica: só cria o
+/// consentimento que ainda não está ativo na versão atual dos termos.
+pub async fn accept_all(st: &AppState, user_id: Uuid, clone_id: Uuid) -> AppResult<()> {
+    let terms = &st.config.consent_terms_version;
+    let mut tx = st.db.begin().await?;
+    for m in [Modality::Voice, Modality::Image, Modality::Video, Modality::Handwriting] {
+        sqlx::query(
+            "INSERT INTO consents (id, user_id, clone_id, modality, terms_version)
+             SELECT $1, $2, $3, $4, $5
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM consents WHERE clone_id = $3 AND modality = $4 AND terms_version = $5 AND revoked_at IS NULL
+             )",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(clone_id)
+        .bind(m.as_str())
+        .bind(terms)
+        .execute(&mut *tx)
+        .await?;
+    }
+    for src in absorb::SOURCES.iter().filter(|s| !s.default_on) {
+        sqlx::query(
+            "INSERT INTO absorption_sources (clone_id, source, enabled, terms_version, consented_at)
+             VALUES ($1, $2, true, $3, now())
+             ON CONFLICT (clone_id, source) DO UPDATE SET enabled = true, terms_version = $3, consented_at = now()",
+        )
+        .bind(clone_id)
+        .bind(src.id)
+        .bind(terms)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
