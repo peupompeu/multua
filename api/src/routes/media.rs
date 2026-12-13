@@ -26,11 +26,14 @@ pub struct MediaJob {
     pub error: Option<String>,
     pub options: serde_json::Value,
     pub report: Option<serde_json::Value>,
+    pub voice_profile_id: Option<Uuid>,
+    pub voice_name: Option<String>,
     pub created_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
 }
 
-const JOB_COLS: &str = "id, modality, prompt, status, provider, result_mime, error, options, report, created_at, finished_at";
+const JOB_COLS: &str = "id, modality, prompt, status, provider, result_mime, error, options, report, voice_profile_id,
+    (SELECT name FROM voice_profiles vp WHERE vp.id = media_jobs.voice_profile_id) AS voice_name, created_at, finished_at";
 const MAX_REFERENCE_BYTES: usize = 15 * 1024 * 1024;
 
 pub async fn list(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Vec<MediaJob>>> {
@@ -49,6 +52,9 @@ pub struct GenerateBody {
     pub prompt: String,
     #[serde(default)]
     pub options: Option<serde_json::Value>,
+    /// Voz de outra pessoa (perfil com consentimento). Só para áudio.
+    #[serde(default)]
+    pub voice_profile_id: Option<Uuid>,
 }
 
 /// Opções aceitas por modalidade. Hoje só a letra à mão tem: acabamento, página e
@@ -93,14 +99,41 @@ pub async fn generate(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b)
             return Err(AppError::PolicyBlocked(vec!["o clone de letra não reproduz assinaturas nem o seu nome sozinho".into()]));
         }
     }
-    let has_consent: Option<(Uuid,)> = sqlx::query_as(
-        "SELECT id FROM consents WHERE clone_id = $1 AND modality = $2 AND revoked_at IS NULL AND terms_version = $3",
-    )
-    .bind(c.id)
-    .bind(modality.as_str())
-    .bind(&st.config.consent_terms_version)
-    .fetch_optional(&st.db)
-    .await?;
+    // Voz de outra pessoa: só áudio, só dentro do app, com o consentimento dela.
+    let mut third_party = match b.voice_profile_id {
+        Some(vid) => {
+            let usage = match modality {
+                Modality::Voice => super::voices::VoiceUse::StudioAudio,
+                Modality::Video => super::voices::VoiceUse::StudioVideo,
+                _ => return Err(AppError::BadRequest("a escolha de voz vale só para áudio".into())),
+            };
+            match super::voices::load_active(&st, c.id, vid, usage).await {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    if let AppError::PolicyBlocked(reasons) = &e {
+                        let meta = json!({ "modality": modality, "voice": vid, "reasons": reasons });
+                        auth::audit(&st.db, Some(u.id), "media.blocked", Some(c.id.to_string()), meta).await;
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        None => None,
+    };
+    // Com voz de terceiro, o consentimento que vale é o que a pessoa gravou.
+    let has_consent: Option<(Uuid,)> = match &third_party {
+        Some(v) => Some((v.id,)),
+        None => {
+            sqlx::query_as(
+                "SELECT id FROM consents WHERE clone_id = $1 AND modality = $2 AND revoked_at IS NULL AND terms_version = $3",
+            )
+            .bind(c.id)
+            .bind(modality.as_str())
+            .bind(&st.config.consent_terms_version)
+            .fetch_optional(&st.db)
+            .await?
+        }
+    };
 
     let policy = media::check_policy(&PolicyInput {
         identity_status: &u.identity_status,
@@ -113,7 +146,14 @@ pub async fn generate(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b)
         return Err(AppError::PolicyBlocked(reasons));
     }
 
-    let refs = load_references(&st, c.id).await?;
+    let refs = match third_party.as_mut() {
+        // A melhor gravação da pessoa vem primeiro (é a que a geração usa).
+        Some(v) => super::live::pick_clips(std::mem::take(&mut v.clips))
+            .into_iter()
+            .map(|c| Reference { kind: "voice".into(), data: c.data, transcript: c.transcript, meta: json!({}) })
+            .collect(),
+        None => load_references(&st, c.id).await?,
+    };
     if let Some(missing) = Inference::missing_references(modality, &refs) {
         return Err(AppError::PolicyBlocked(vec![missing.to_string()]));
     }
@@ -123,8 +163,8 @@ pub async fn generate(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b)
         None => ("failed", None, Some("serviço de inferência não configurado (INFERENCE_URL)".to_string())),
     };
     let job: MediaJob = sqlx::query_as(&format!(
-        "INSERT INTO media_jobs (id, clone_id, requested_by, modality, prompt, status, provider, error, options)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {JOB_COLS}"
+        "INSERT INTO media_jobs (id, clone_id, requested_by, modality, prompt, status, provider, error, options, voice_profile_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING {JOB_COLS}"
     ))
     .bind(Uuid::new_v4())
     .bind(c.id)
@@ -135,12 +175,15 @@ pub async fn generate(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b)
     .bind(provider)
     .bind(error)
     .bind(&options)
+    .bind(third_party.as_ref().map(|v| v.id))
     .fetch_one(&st.db)
     .await?;
-    auth::audit(&st.db, Some(u.id), "media.request", Some(job.id.to_string()), json!({ "modality": modality })).await;
+    let meta = json!({ "modality": modality, "voice": b.voice_profile_id });
+    auth::audit(&st.db, Some(u.id), "media.request", Some(job.id.to_string()), meta).await;
 
     if let Some(inf) = st.inference.clone() {
-        tokio::spawn(run_job(st.clone(), inf, job.id, c.id, modality, job.prompt.clone(), refs, options));
+        let voice_owner = third_party.map(|v| v.name);
+        tokio::spawn(run_job(st.clone(), inf, job.id, c.id, modality, job.prompt.clone(), refs, options, voice_owner));
     }
     Ok(Json(job))
 }
@@ -155,12 +198,13 @@ async fn run_job(
     prompt: String,
     refs: Vec<Reference>,
     options: serde_json::Value,
+    voice_owner: Option<String>,
 ) {
     let _ = sqlx::query("UPDATE media_jobs SET status = 'running', started_at = now() WHERE id = $1")
         .bind(job_id)
         .execute(&st.db)
         .await;
-    let result = inf.generate(modality, &prompt, &clone_id.to_string(), &refs, &options).await;
+    let result = inf.generate(modality, &prompt, &clone_id.to_string(), &refs, &options, voice_owner.as_deref()).await;
     let q = match result {
         Ok(out) => sqlx::query(
             "UPDATE media_jobs SET status = 'done', result_mime = $2, result = $3, report = $4, finished_at = now() WHERE id = $1",

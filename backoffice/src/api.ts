@@ -114,3 +114,27 @@ export type Runtime = {
   inference: boolean
   connectors: boolean
 }
+
+export type VoiceProfileRow = {
+  id: string
+  owner_email: string
+  name: string
+  relation: string
+  status: 'pending_consent' | 'collecting' | 'active' | 'revoked'
+  consent_text: string
+  consent_transcript: string | null
+  consent_score: number | null
+  consented_at: string | null
+  has_consent_audio: boolean
+  clips: number
+  revoked_at: string | null
+  created_at: string
+}
+
+/** Baixa um arquivo autenticado (ex.: áudio do consentimento) e devolve uma URL local. */
+export async function blobUrl(path: string): Promise<string> {
+  const token = session.get()
+  const res = await fetch(`${BASE}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!res.ok) throw new ApiError(res.status, `erro ${res.status}`)
+  return URL.createObjectURL(await res.blob())
+}

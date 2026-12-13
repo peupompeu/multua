@@ -219,18 +219,24 @@ class Api {
 
   /// Uma fala da pessoa numa ligação: o texto vira amostra de fala e o áudio,
   /// amostra de voz (fonte "Ligações").
-  Future<void> liveTurn(String transcript, Uint8List? audio) =>
+  /// Com a voz de outra pessoa (`voice`), nada entra no treino do clone.
+  Future<void> liveTurn(String transcript, Uint8List? audio, {String? voice}) =>
       _send('POST', '/clone/live/turn', {
         'transcript': transcript,
         'audio_b64': ?(audio == null ? null : base64Encode(audio)),
+        'voice': ?voice,
       });
 
   /// Uma frase na voz clonada, em PCM 16 bits mono que chega em pedaços enquanto
   /// a voz é gerada. Erros (sem amostra, identidade, consentimento) viram ApiException.
-  Future<({int rate, Stream<Uint8List> chunks})> liveStream(String text) async {
+  /// `voice`: id da voz de outra pessoa (com consentimento); sem ele, a sua.
+  Future<({int rate, Stream<Uint8List> chunks})> liveStream(
+    String text, {
+    String? voice,
+  }) async {
     final req = http.Request('POST', Uri.parse('$apiUrl/clone/live/stream'))
       ..headers.addAll({..._headers, 'Content-Type': 'application/json'})
-      ..body = jsonEncode({'text': text});
+      ..body = jsonEncode({'text': text, 'voice': ?voice});
     final res = await _http.send(req).timeout(const Duration(seconds: 30));
     if (res.statusCode >= 400) {
       throw ApiException(
@@ -258,12 +264,12 @@ class Api {
   }
 
   /// Uma frase na voz clonada da pessoa (conversa ao vivo). Devolve WAV.
-  Future<Uint8List> liveSay(String text) async {
+  Future<Uint8List> liveSay(String text, {String? voice}) async {
     final res = await _http
         .post(
           Uri.parse('$apiUrl/clone/live/say'),
           headers: {..._headers, 'Content-Type': 'application/json'},
-          body: jsonEncode({'text': text}),
+          body: jsonEncode({'text': text, 'voice': ?voice}),
         )
         .timeout(const Duration(seconds: 40));
     if (res.statusCode >= 400) {
@@ -358,10 +364,12 @@ class Api {
     String modality,
     String prompt, {
     Map<String, dynamic>? options,
+    String? voiceProfileId,
   }) async => await _send('POST', '/clone/media', {
     'modality': modality,
     'prompt': prompt,
     'options': ?options,
+    'voice_profile_id': ?voiceProfileId,
   });
 
   // Canais
@@ -502,6 +510,36 @@ class Api {
       ],
     }),
   );
+
+  // Vozes de outras pessoas
+  Future<List<VoiceProfile>> voices() async =>
+      ((await _send('GET', '/clone/voices'))['profiles'] as List)
+          .map((j) => VoiceProfile.fromJson(j))
+          .toList();
+  Future<VoiceProfile> createVoice(String name, String relation) async =>
+      VoiceProfile.fromJson(
+        await _send('POST', '/clone/voices', {
+          'name': name,
+          'relation': relation,
+        }),
+      );
+  Future<List<ReadingPhrase>> voiceScript(String id) async =>
+      ((await _send('GET', '/clone/voices/$id/script'))['phrases'] as List)
+          .map((j) => ReadingPhrase.fromJson(j))
+          .toList();
+  Future<Map<String, dynamic>> uploadVoiceSample(
+    String id,
+    String phraseId,
+    Uint8List audio, {
+    String mime = 'audio/wav',
+  }) async => Map<String, dynamic>.from(
+    await _send('POST', '/clone/voices/$id/samples', {
+      'phrase_id': phraseId,
+      'mime': mime,
+      'data_b64': base64Encode(audio),
+    }),
+  );
+  Future<void> deleteVoice(String id) => _send('DELETE', '/clone/voices/$id');
 
   // Modo local
   Future<String> systemPrompt() async =>

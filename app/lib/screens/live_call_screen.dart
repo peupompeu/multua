@@ -71,10 +71,15 @@ class LiveCallScreen extends StatefulWidget {
     required this.api,
     required this.local,
     required this.clone,
+    this.voice,
   });
   final Api api;
   final LocalLlm local;
   final CloneProfile clone;
+
+  /// Voz de outra pessoa (com consentimento) para esta ligação; null = a sua.
+  /// Com ela, nada da ligação entra no treino do clone.
+  final VoiceProfile? voice;
 
   @override
   State<LiveCallScreen> createState() => _LiveCallScreenState();
@@ -255,7 +260,12 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
       return;
     }
     // Sua fala vira amostra de voz e de fala para o clone (sem segurar a ligação).
-    unawaited(widget.api.liveTurn(text, turn.record).catchError((_) {}));
+    // Com a voz de outra pessoa, quem fala pode ser ela: a API não guarda nada.
+    unawaited(
+      widget.api
+          .liveTurn(text, turn.record, voice: widget.voice?.id)
+          .catchError((_) {}),
+    );
     _history.add((role: 'user', content: text));
     _turnEnded = DateTime.now();
     _respond(++_gen, text);
@@ -377,7 +387,10 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
 
     if (_ownVoice) {
       try {
-        final voice = await widget.api.liveStream(sentence);
+        final voice = await widget.api.liveStream(
+          sentence,
+          voice: widget.voice?.id,
+        );
         final pending = BytesBuilder(copy: false);
         // Segura ~0,3 s no começo de cada frase para não picotar.
         // Na nuvem a voz sai com pouca folga (RTF 0,7 a 1,0): segura mais antes de tocar.
@@ -451,7 +464,10 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
               Row(
                 children: [
                   Text(
-                    widget.clone.displayName.toUpperCase(),
+                    widget.voice == null
+                        ? widget.clone.displayName.toUpperCase()
+                        : '${widget.clone.displayName} · voz de ${widget.voice!.firstName}'
+                              .toUpperCase(),
                     style: MultuaType.eyebrow,
                   ),
                   const Spacer(),

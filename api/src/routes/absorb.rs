@@ -316,7 +316,7 @@ pub async fn voice(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): J
 /// Semelhança simples entre o texto esperado e o transcrito (palavras em comum).
 /// Ignora acentos e caixa, e lê algarismos por extenso: o Whisper escreve "9, 8, 7"
 /// onde a frase diz "nove, oito, sete".
-fn similarity(expected: &str, got: &str) -> f32 {
+pub(crate) fn similarity(expected: &str, got: &str) -> f32 {
     let e = spoken_words(expected);
     let g = spoken_words(got);
     if e.is_empty() {
@@ -326,7 +326,7 @@ fn similarity(expected: &str, got: &str) -> f32 {
     hits as f32 / e.len() as f32
 }
 
-fn spoken_words(s: &str) -> Vec<String> {
+pub(crate) fn spoken_words(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     for w in s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
         if w.chars().all(|c| c.is_ascii_digit()) {

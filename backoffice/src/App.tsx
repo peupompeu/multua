@@ -8,12 +8,14 @@ import Clones from './pages/Clones'
 import MediaJobs from './pages/MediaJobs'
 import Audit from './pages/Audit'
 import Integrations from './pages/Integrations'
+import Voices from './pages/Voices'
 
 const PAGES = {
   dashboard: { label: 'Visão geral', el: Dashboard },
   users: { label: 'Usuários', el: Users },
   verifications: { label: 'Verificações', el: Verifications },
   clones: { label: 'Clones', el: Clones },
+  voices: { label: 'Vozes', el: Voices },
   integrations: { label: 'Canais', el: Integrations },
   media: { label: 'Mídia', el: MediaJobs },
   audit: { label: 'Auditoria', el: Audit },

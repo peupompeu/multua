@@ -85,11 +85,28 @@ Future<bool> confirmSource(BuildContext context, AbsorbSource s) async {
   return ok == true;
 }
 
+/// Envia a gravação de uma frase e devolve a resposta da API (kept, reason...).
+typedef PhraseUpload = Future<Map<String, dynamic>> Function(
+  ReadingPhrase phrase,
+  Uint8List audio,
+);
+
 /// Leitura guiada: uma frase por vez, gravar, conferir, próxima.
+///
+/// Com `speaker`, quem lê é outra pessoa (a dona da voz que está sendo
+/// cadastrada) e a primeira frase é o consentimento dela, que não dá para pular.
 class ReadingDialog extends StatefulWidget {
-  const ReadingDialog({super.key, required this.api, required this.phrases});
+  const ReadingDialog({
+    super.key,
+    required this.api,
+    required this.phrases,
+    this.upload,
+    this.speaker,
+  });
   final Api api;
   final List<ReadingPhrase> phrases;
+  final PhraseUpload? upload;
+  final String? speaker;
 
   @override
   State<ReadingDialog> createState() => _ReadingDialogState();
@@ -228,18 +245,24 @@ class _ReadingDialogState extends State<ReadingDialog> {
     final phrase = _phrase;
     var next = false;
     try {
-      final r = await widget.api.uploadVoice(
-        'voice_reading',
-        audio,
-        phraseId: phrase.id,
-      );
+      final r = widget.upload != null
+          ? await widget.upload!(phrase, audio)
+          : await widget.api.uploadVoice(
+              'voice_reading',
+              audio,
+              phraseId: phrase.id,
+            );
       if (!mounted) return;
       if (r['kept'] == true) {
         setState(() {
           _queue.remove(widget.phrases.indexOf(phrase));
           _doneCount++;
           _said = 0;
-          _note = 'Boa. Ficou guardada.';
+          _note = phrase.consent
+              ? 'Consentimento registrado. Agora umas frases curtas.'
+              : r['status'] == 'active' && widget.speaker != null
+              ? 'Boa. A voz de ${widget.speaker} já está pronta para usar.'
+              : 'Boa. Ficou guardada.';
         });
         // Mãos livres: com o reconhecimento do Mac, já ouve a próxima.
         next = auto && _native == true && _queue.isNotEmpty;
@@ -280,7 +303,11 @@ class _ReadingDialogState extends State<ReadingDialog> {
             children: [
               Row(
                 children: [
-                  Eyebrow('Leitura guiada · $_doneCount de $total'),
+                  Eyebrow(
+                    widget.speaker == null
+                        ? 'Leitura guiada · $_doneCount de $total'
+                        : 'Voz de ${widget.speaker} · $_doneCount de $total',
+                  ),
                   const Spacer(),
                   IconButton(
                     tooltip: 'Fechar',
@@ -295,9 +322,11 @@ class _ReadingDialogState extends State<ReadingDialog> {
               AnimatedSwitcher(
                 duration: Motion.base,
                 child: finished
-                    ? const Text(
-                        'Pronto. Sua voz já tem referência suficiente.',
-                        key: ValueKey('fim'),
+                    ? Text(
+                        widget.speaker == null
+                            ? 'Pronto. Sua voz já tem referência suficiente.'
+                            : 'Pronto. Todas as frases de ${widget.speaker} estão gravadas.',
+                        key: const ValueKey('fim'),
                         style: _phraseStyle,
                       )
                     : _PhraseText(
@@ -311,6 +340,10 @@ class _ReadingDialogState extends State<ReadingDialog> {
               Text(
                 finished
                     ? 'Você pode regravar qualquer frase quando quiser.'
+                    : phrase.consent
+                    ? '${widget.speaker ?? 'A pessoa'} lê em voz alta, com a própria voz. Esta gravação é o consentimento de ${widget.speaker ?? 'quem lê'} e fica registrada. O código no fim muda a cada voz.'
+                    : widget.speaker != null
+                    ? '${widget.speaker} lê no ritmo dela, do jeito que falaria com um amigo.'
                     : 'Leia no seu ritmo, do jeito que falaria com um amigo.',
                 style: const TextStyle(color: MultuaColors.muted),
               ),
@@ -385,11 +418,15 @@ class _ReadingDialogState extends State<ReadingDialog> {
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: MultuaColors.muted, fontSize: 13),
               ),
-              if (!finished) ...[
+              if (!finished && !phrase.consent) ...[
                 const SizedBox(height: 8),
                 Center(
                   child: TextButton(
-                    onPressed: _sending || _recording || _queue.length < 2
+                    onPressed:
+                        _sending ||
+                            _recording ||
+                            _queue.length < 2 ||
+                            phrase.consent
                         ? null
                         : _skip,
                     child: const Text('Pular esta frase'),

@@ -49,6 +49,10 @@ class _StudioScreenState extends State<StudioScreen> {
   String _page = 'a4';
   List<MediaReference> _refs = [];
   List<MediaJob> _jobs = [];
+
+  /// Vozes de outras pessoas prontas (só áudio, só no app) e a escolhida.
+  List<VoiceProfile> _voices = [];
+  String? _voiceId;
   final Map<String, Uint8List> _files = {};
   bool _uploading = false;
   Timer? _poll;
@@ -76,6 +80,16 @@ class _StudioScreenState extends State<StudioScreen> {
       _refs = r[0] as List<MediaReference>;
       _jobs = r[1] as List<MediaJob>;
     });
+    widget.api
+        .voices()
+        .then((v) {
+          if (!mounted) return;
+          setState(() {
+            _voices = v.where((p) => p.active).toList();
+            if (!_voices.any((p) => p.id == _voiceId)) _voiceId = null;
+          });
+        })
+        .catchError((_) {});
     for (final j in _jobs.where(
       (j) =>
           j.status == 'done' &&
@@ -140,6 +154,7 @@ class _StudioScreenState extends State<StudioScreen> {
         options: _modality == 'handwriting'
             ? {'finish': _finish, 'page': _page}
             : null,
+        voiceProfileId: _modality == 'voice' ? _voiceId : null,
       );
       _prompt.clear();
       await _load();
@@ -286,6 +301,35 @@ class _StudioScreenState extends State<StudioScreen> {
                     },
                   ),
                 ),
+                if (_modality == 'voice' && _voices.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _Chip(
+                        label: 'Minha voz',
+                        selected: _voiceId == null,
+                        onTap: () => setState(() => _voiceId = null),
+                      ),
+                      for (final v in _voices)
+                        _Chip(
+                          label: 'Voz de ${v.firstName}',
+                          selected: _voiceId == v.id,
+                          onTap: () => setState(() => _voiceId = v.id),
+                        ),
+                    ],
+                  ),
+                  if (_voiceId != null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Para mostrar o app. O áudio sai marcado com o nome da pessoa e não pode ser usado nos canais.',
+                        style: TextStyle(color: MultuaColors.dim, fontSize: 12),
+                      ),
+                    ),
+                ],
                 if (_modality == 'handwriting') ...[
                   const SizedBox(height: 12),
                   Wrap(
@@ -500,7 +544,10 @@ class _JobRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    job.error ?? job.modality,
+                    job.error ??
+                        (job.voiceName != null
+                            ? 'voz de ${job.voiceName}'
+                            : job.modality),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

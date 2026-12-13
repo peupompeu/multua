@@ -17,6 +17,9 @@ use crate::media::{self, Modality, PolicyInput};
 #[derive(Deserialize)]
 pub struct SayBody {
     pub text: String,
+    /// Voz de outra pessoa (perfil com consentimento). Sem ela, a voz do dono.
+    #[serde(default)]
+    pub voice: Option<Uuid>,
 }
 
 /// Trecho de voz candidato a referência.
@@ -90,12 +93,38 @@ pub fn pick_clips(mut clips: Vec<Clip>) -> Vec<Clip> {
     out
 }
 
-/// Política de voz e referência da pessoa: (clone, chave da voz, trechos).
-async fn prepare(st: &AppState, u: &crate::auth::User, text: &str) -> AppResult<(Uuid, String, Vec<Clip>)> {
+/// Política de voz e referência: (clone, chave da voz, trechos, nome da voz de
+/// terceiro). Com `voice`, usa a voz de outra pessoa que consentiu.
+async fn prepare(
+    st: &AppState,
+    u: &crate::auth::User,
+    text: &str,
+    voice: Option<Uuid>,
+) -> AppResult<(Uuid, String, Vec<Clip>, Option<String>)> {
     if text.is_empty() || text.chars().count() > 600 {
         return Err(AppError::BadRequest("frase vazia ou longa demais".into()));
     }
     let c = require_clone(st, u.id).await?;
+    if let Some(vid) = voice {
+        // O dono da conta continua precisando da identidade verificada: ele
+        // responde pelo uso. O consentimento é o que a pessoa gravou.
+        let v = super::voices::load_active(st, c.id, vid, super::voices::VoiceUse::InAppCall).await?;
+        if let Err(reasons) = media::check_policy(&PolicyInput {
+            identity_status: &u.identity_status,
+            has_active_consent: true,
+            requester_is_owner: c.owner_id == u.id,
+            prompt: text,
+        }) {
+            return Err(AppError::PolicyBlocked(reasons));
+        }
+        let clips = pick_clips(v.clips);
+        if clips.is_empty() {
+            return Err(AppError::PolicyBlocked(vec![format!("a voz de {} não tem gravações utilizáveis", v.name)]));
+        }
+        let ids = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
+        let key = format!("p{}-{ids}", &v.id.simple().to_string()[..8]);
+        return Ok((c.id, key, clips, Some(v.name)));
+    }
     let consent: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM consents WHERE clone_id = $1 AND modality = $2 AND revoked_at IS NULL AND terms_version = $3",
     )
@@ -128,7 +157,7 @@ async fn prepare(st: &AppState, u: &crate::auth::User, text: &str) -> AppResult<
         return Err(AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para o clone falar com ela".into()]));
     }
     let key = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
-    Ok((c.id, key, clips))
+    Ok((c.id, key, clips, None))
 }
 
 fn unavailable(e: anyhow::Error) -> AppError {
@@ -138,20 +167,20 @@ fn unavailable(e: anyhow::Error) -> AppError {
 pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<SayBody>) -> AppResult<axum::response::Response> {
     use axum::http::header;
     let text = b.text.trim();
-    let (clone_id, key, clips) = prepare(&st, &u, text).await?;
+    let (clone_id, key, clips, voice_name) = prepare(&st, &u, text, b.voice).await?;
     let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
     // Primeiro sem a referência (o serviço guarda a voz); se ele não conhece, manda.
-    let wav = match inf.live_say(text, &key, None, &cid).await.map_err(unavailable)? {
+    let wav = match inf.live_say(text, &key, None, &cid, voice_name.as_deref()).await.map_err(unavailable)? {
         Some(w) => w,
         None => inf
-            .live_say(text, &key, Some(&refs), &cid)
+            .live_say(text, &key, Some(&refs), &cid, voice_name.as_deref())
             .await
             .map_err(unavailable)?
             .ok_or_else(|| AppError::Unavailable("a voz não aceitou a referência".into()))?,
     };
-    auth::audit(&st.db, Some(u.id), "live.say", Some(cid), json!({ "chars": text.chars().count() })).await;
+    auth::audit(&st.db, Some(u.id), "live.say", Some(cid), json!({ "chars": text.chars().count(), "voice": b.voice })).await;
     axum::response::Response::builder()
         .header(header::CONTENT_TYPE, "audio/wav")
         .body(axum::body::Body::from(wav))
@@ -164,20 +193,20 @@ pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Jso
 pub async fn stream(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<SayBody>) -> AppResult<axum::response::Response> {
     use axum::http::header;
     let text = b.text.trim();
-    let (clone_id, key, clips) = prepare(&st, &u, text).await?;
+    let (clone_id, key, clips, voice_name) = prepare(&st, &u, text, b.voice).await?;
     let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
-    let res = match inf.live_stream(text, &key, None, &cid).await.map_err(unavailable)? {
+    let res = match inf.live_stream(text, &key, None, &cid, voice_name.as_deref()).await.map_err(unavailable)? {
         Some(r) => r,
         None => inf
-            .live_stream(text, &key, Some(&refs), &cid)
+            .live_stream(text, &key, Some(&refs), &cid, voice_name.as_deref())
             .await
             .map_err(unavailable)?
             .ok_or_else(|| AppError::Unavailable("a voz não aceitou a referência".into()))?,
     };
     let rate = res.headers().get("x-sample-rate").and_then(|v| v.to_str().ok()).unwrap_or("24000").to_string();
-    auth::audit(&st.db, Some(u.id), "live.say", Some(cid), json!({ "chars": text.chars().count(), "stream": true })).await;
+    auth::audit(&st.db, Some(u.id), "live.say", Some(cid), json!({ "chars": text.chars().count(), "stream": true, "voice": b.voice })).await;
     axum::response::Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header("x-sample-rate", rate)
@@ -189,6 +218,10 @@ pub async fn stream(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): 
 pub struct TurnBody {
     pub transcript: String,
     pub audio_b64: Option<String>,
+    /// A ligação está com a voz de outra pessoa: quem fala ao microfone pode ser
+    /// ela (numa demonstração), então nada entra no treino do clone do dono.
+    #[serde(default)]
+    pub voice: Option<Uuid>,
 }
 
 /// O que a pessoa falou numa ligação vira amostra de fala e, com o áudio, amostra
@@ -196,6 +229,9 @@ pub struct TurnBody {
 pub async fn turn(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<TurnBody>) -> AppResult<Json<serde_json::Value>> {
     use base64::Engine;
     let c = require_clone(&st, u.id).await?;
+    if b.voice.is_some() {
+        return Ok(Json(json!({ "saved": false, "reason": "ligação com voz de outra pessoa não entra no treino" })));
+    }
     if !crate::absorb::is_enabled(&st, c.id, SOURCE).await? {
         return Ok(Json(json!({ "saved": false })));
     }
