@@ -85,3 +85,36 @@ class SpeechError extends SpeechEvent {
   SpeechError(this.message);
   final String message;
 }
+
+/// Um turno da pessoa na ligação: a fala em 16 kHz (para transcrever) e a
+/// gravação na taxa do microfone (amostra de voz).
+class LiveTurn {
+  LiveTurn(this.speech, this.record);
+  final Uint8List speech;
+  final Uint8List? record;
+
+  /// Segundos de fala no WAV de 16 kHz.
+  double get seconds => speech.length <= 44 ? 0 : (speech.length - 44) / 32000;
+}
+
+/// Põe o cabeçalho WAV num PCM 16 bits mono.
+Uint8List wavFromPcm16(Uint8List pcm, int rate) {
+  final b = BytesBuilder();
+  void u32(int v) =>
+      b.add([v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255]);
+  void u16(int v) => b.add([v & 255, (v >> 8) & 255]);
+  b.add('RIFF'.codeUnits);
+  u32(36 + pcm.length);
+  b.add('WAVEfmt '.codeUnits);
+  u32(16);
+  u16(1);
+  u16(1);
+  u32(rate);
+  u32(rate * 2);
+  u16(2);
+  u16(16);
+  b.add('data'.codeUnits);
+  u32(pcm.length);
+  b.add(pcm);
+  return b.toBytes();
+}

@@ -52,8 +52,9 @@ class Speech {
 class LiveAudio {
   static bool get available => false;
   Stream<SpeechEvent> get events => const Stream.empty();
-  Future<bool> start() async => throw _off();
-  Future<Heard> next() async => Heard('', null);
+  Future<bool> start({bool echoCancel = true}) async => throw _off();
+  Future<LiveTurn> next() async => LiveTurn(Uint8List(0), null);
+  Future<Uint8List> snapshot() async => Uint8List(0);
   Future<bool> play(Uint8List wav) async => false;
   Future<bool> playPcm(Uint8List pcm, int rate) async => false;
   Future<void> stopPlaying() async {}

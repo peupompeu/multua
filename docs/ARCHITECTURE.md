@@ -103,7 +103,11 @@ O motor (`inference/multua_inference/handwriting`) é visão computacional clás
 
 ## Conversa de apresentação (onboarding por voz)
 
-O onboarding é um papo falado de sete respostas. O app do Mac fala com o sintetizador do macOS (voz pt-BR Luciana) e ouve com o reconhecimento de fala do próprio Mac (`SFSpeechRecognizer`, no aparelho quando disponível), mostrando o texto enquanto a pessoa fala e encerrando a vez depois de 1,7 s de silêncio. Sem permissão de reconhecimento, grava o WAV e a API transcreve com o Whisper. No navegador, a mesma conversa é por texto.
+O onboarding é um papo falado de sete respostas. O app do Mac fala com a voz do Multua (Kokoro) e ouve com o Whisper rodando no próprio Mac (`mlx-whisper`, whisper-large-v3-turbo, via `POST /speech/transcribe`): o microfone grava cru, a cada segundo o trecho até ali é transcrito para mostrar o parcial, e a vez termina depois de 1,7 s de silêncio. A leitura guiada e a ligação ao vivo usam o mesmo caminho; o reconhecimento do macOS não é mais usado. No navegador, a conversa é por texto.
+
+### Voz de referência limpa
+
+O Qwen3-TTS copia tudo que está na referência, inclusive o chiado do microfone. Antes de virar referência, cada trecho passa por `clean.py`: DeepFilterNet (MIT/Apache-2.0) quando instalado, senão noisereduce (MIT); `VOICE_CLEAN=0` desliga. `/health` mostra o motor em `live.clean`.
 
 API: `POST /clone/interview/start` cria o clone ainda sem `onboarded_at` e liga a fonte `interview` com o aceite; `POST /clone/interview/turn` guarda a resposta como amostra de fala e o áudio como referência de voz (as 20 mais recentes) e pede ao modelo de texto a próxima fala (com pergunta de reserva se ele falhar); `POST /clone/interview/finish` resume a conversa em bio e questionário, marca `onboarded_at` e treina a persona em segundo plano.
 

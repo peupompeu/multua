@@ -151,6 +151,14 @@ class Api {
     return res.bodyBytes;
   }
 
+  /// Transcreve um trecho de fala com o Whisper (no Mac, local).
+  Future<String> transcribe(Uint8List wav) async =>
+      ((await _send('POST', '/speech/transcribe', {
+            'audio_b64': base64Encode(wav),
+          })) as Map)['text']
+          as String? ??
+      '';
+
   /// Uma fala da pessoa numa ligação: o texto vira amostra de fala e o áudio,
   /// amostra de voz (fonte "Ligações").
   Future<void> liveTurn(String transcript, Uint8List? audio) =>

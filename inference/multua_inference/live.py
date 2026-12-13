@@ -30,6 +30,7 @@ import numpy as np
 import soundfile as sf
 
 from .backends import Audio
+from .clean import clean
 
 MAX_VOICES = 8
 
@@ -93,8 +94,9 @@ class LiveVoice:
         self.remember(key, Audio(np.concatenate(parts), sr), " ".join(texts) or None, limit=10.5)
 
     def remember(self, key: str, ref: Audio, ref_text: str | None, limit: float = 8) -> None:
-        # Referência longa só atrasa: um trecho de 8 s basta para o timbre.
-        ref = _trim(ref)
+        # Referência longa só atrasa: um trecho de 8 s basta para o timbre. E limpa:
+        # o modelo copia o chiado do microfone junto com a voz.
+        ref = clean(_trim(ref))
         n = int(ref.sr * limit)
         ref = Audio(ref.samples[:n], ref.sr)
         path = self._tmp / f"{abs(hash(key))}.wav"

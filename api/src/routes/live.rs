@@ -252,6 +252,30 @@ pub async fn turn(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Js
     Ok(Json(json!({ "saved": true, "voice": voice })))
 }
 
+#[derive(Deserialize)]
+pub struct TranscribeBody {
+    pub audio_b64: String,
+}
+
+/// Transcreve um trecho de fala com o Whisper do serviço de inferência (no Mac,
+/// local). Serve a ligação, a conversa de apresentação e a leitura de frases.
+pub async fn transcribe(State(st): State<AppState>, AuthUser(_u): AuthUser, Json(b): Json<TranscribeBody>) -> AppResult<Json<serde_json::Value>> {
+    use base64::Engine;
+    let audio = base64::engine::general_purpose::STANDARD
+        .decode(b.audio_b64.trim())
+        .map_err(|_| AppError::BadRequest("áudio inválido".into()))?;
+    if audio.len() > 15 * 1024 * 1024 {
+        return Err(AppError::BadRequest("áudio maior que 15 MB".into()));
+    }
+    // Nada além do cabeçalho WAV (ou menos de 0,1 s): não houve fala.
+    if audio.len() < 44 + 3200 {
+        return Ok(Json(json!({ "text": "" })));
+    }
+    let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("transcrição desligada".into()))?;
+    let text = inf.transcribe(&audio).await.map_err(unavailable)?;
+    Ok(Json(json!({ "text": text.trim() })))
+}
+
 /// Fonte das falas da ligação: a mesma de "Ligações" (só o microfone da pessoa).
 const SOURCE: &str = "calls";
 
