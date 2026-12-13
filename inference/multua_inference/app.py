@@ -124,13 +124,27 @@ class SpeakIn(BaseModel):
 
 VOICES = {"pf_dora", "pm_alex", "pm_santa"}
 
+# Grafia só para a fala: o acento põe a força na sílaba certa (MUL-tua), sem
+# mudar o texto mostrado na tela.
+LEXICON = {"multua": "Múltua"}
+
+
+def pronounce(text: str) -> str:
+    import re
+
+    def swap(m: "re.Match[str]") -> str:
+        return LEXICON.get(m.group(0).lower(), m.group(0))
+
+    return re.sub(r"\b(" + "|".join(LEXICON) + r")\b", swap, text, flags=re.IGNORECASE)
+
+
 
 @app.post("/v1/speak", dependencies=[Depends(auth)])
 async def speak(body: SpeakIn) -> Out:
     """Voz do Multua (não da pessoa), para a conversa de apresentação."""
     if body.voice not in VOICES:
         raise HTTPException(422, f"voz deve ser uma de {sorted(VOICES)}")
-    audio = await run_in_threadpool(backend.speak, body.text, body.voice, body.speed)
+    audio = await run_in_threadpool(backend.speak, pronounce(body.text), body.voice, body.speed)
     return Out(mime="audio/wav", data_b64=b64(audio.wav_bytes()))
 
 

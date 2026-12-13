@@ -129,3 +129,10 @@ def test_speak_returns_wav_and_checks_voice():
     data, sr = sf.read(io.BytesIO(base64.b64decode(r.json()["data_b64"])))
     assert sr == 24000 and len(data) > 1000
     assert client.post("/v1/speak", json={"text": "oi", "voice": "af_bella"}).status_code == 422
+
+
+def test_pronounce_stresses_mul():
+    from multua_inference.app import pronounce
+
+    assert pronounce("Eu sou o Multua. MULTUA!") == "Eu sou o Múltua. Múltua!"
+    assert pronounce("multuação") == "multuação"
