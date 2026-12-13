@@ -41,12 +41,12 @@ resource "google_cloud_run_v2_service" "llm" {
 
     containers {
       image = var.llm_image
-      args = [
+      args = concat([
         # Lê do bucket quando o modelo foi baixado pelo job de prefetch; senão, do Hugging Face.
         "--model", lookup(local.model_dir, var.llm_hf_model, var.llm_hf_model),
         "--served-model-name", var.llm_hf_model,
         "--port", "8000",
-        "--max-model-len", "65536",
+        "--max-model-len", tostring(var.llm_max_model_len),
         "--gpu-memory-utilization", "0.92",
         "--enable-prefix-caching",
         # Lê cada shard inteiro de uma vez. Com mmap preguiçoso sobre o bucket montado
@@ -58,9 +58,9 @@ resource "google_cloud_run_v2_service" "llm" {
         "--trust-remote-code",
         "--kv-cache-dtype", "fp8",
         "--enable-auto-tool-choice",
-        "--tool-call-parser", "qwen4",
-        "--reasoning-parser", "qwen4",
-      ]
+        "--tool-call-parser", var.llm_tool_parser,
+        "--reasoning-parser", var.llm_reasoning_parser,
+      ], var.llm_extra_args)
       ports {
         container_port = 8000
       }

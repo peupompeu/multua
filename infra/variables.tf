@@ -155,6 +155,30 @@ variable "llm_image" {
   default     = "vllm/vllm-openai:qwen4"
 }
 
+variable "llm_tool_parser" {
+  description = "--tool-call-parser do vLLM (qwen4 para o Qwen4, qwen3_coder para o Qwen3.5)"
+  type        = string
+  default     = "qwen4"
+}
+
+variable "llm_reasoning_parser" {
+  description = "--reasoning-parser do vLLM (qwen4 ou qwen3)"
+  type        = string
+  default     = "qwen4"
+}
+
+variable "llm_max_model_len" {
+  description = "Contexto máximo do vLLM. Numa L4 (24 GB) use 32768."
+  type        = number
+  default     = 65536
+}
+
+variable "llm_extra_args" {
+  description = "Argumentos extras do vLLM (ex.: [\"--quantization\", \"fp8\"] para quantizar na subida)"
+  type        = list(string)
+  default     = []
+}
+
 variable "llm_base_url" {
   description = "Servidor compatível com OpenAI usado quando enable_gpu = false (ex.: um vLLM seu). Vazio = sem modelo de texto."
   type        = string
