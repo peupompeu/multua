@@ -245,3 +245,23 @@ variable "microsoft_tenant" {
   type    = string
   default = "common"
 }
+
+# Orçamento ---------------------------------------------------------------
+
+variable "budget_alert" {
+  description = "Orçamento mensal: emails a 50%, 90% e 100% deste valor. 0 desliga orçamento e bloqueio."
+  type        = number
+  default     = 100
+}
+
+variable "budget_block" {
+  description = "Gasto do mês em que todos os serviços do Cloud Run são parados (escala manual 0)"
+  type        = number
+  default     = 120
+}
+
+variable "budget_currency" {
+  description = "Moeda da conta de faturamento (BRL, USD...)"
+  type        = string
+  default     = "BRL"
+}

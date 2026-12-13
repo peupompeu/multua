@@ -16,6 +16,11 @@ resource "google_cloud_run_v2_service" "llm" {
   deletion_protection = false
   labels              = local.labels
 
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
+
   template {
     service_account                  = google_service_account.gpu[0].email
     timeout                          = "900s"
@@ -115,6 +120,11 @@ resource "google_cloud_run_v2_service" "inference" {
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
   labels              = local.labels
+
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
 
   template {
     service_account                  = google_service_account.gpu[0].email

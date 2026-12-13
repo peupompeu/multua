@@ -50,6 +50,11 @@ resource "google_cloud_run_v2_service" "api" {
   deletion_protection = var.environment == "prod"
   labels              = local.labels
 
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
+
   template {
     service_account = google_service_account.api.email
     # Respostas do clone chegam em streaming (SSE): timeout generoso.
@@ -166,6 +171,11 @@ resource "google_cloud_run_v2_service" "backoffice" {
   deletion_protection = false
   labels              = local.labels
 
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
+
   template {
     service_account = google_service_account.web.email
     scaling {
@@ -192,6 +202,11 @@ resource "google_cloud_run_v2_service" "webapp" {
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
   labels              = local.labels
+
+  # Explícito para o apply desfazer o bloqueio por orçamento (budget.tf), que põe 0 manual.
+  scaling {
+    scaling_mode = "AUTOMATIC"
+  }
 
   template {
     service_account = google_service_account.web.email
