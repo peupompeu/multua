@@ -33,14 +33,54 @@ variable "webapp_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "database" {
+  description = "neon (Postgres serverless que desliga sem uso, padrão) ou cloudsql (Cloud SQL ligado 24 h)"
+  type        = string
+  default     = "neon"
+  validation {
+    condition     = contains(["neon", "cloudsql"], var.database)
+    error_message = "Use neon ou cloudsql."
+  }
+}
+
+variable "neon_org_id" {
+  description = "Organização da Neon (org-...). Vazio = a organização padrão da chave."
+  type        = string
+  default     = ""
+}
+
+variable "neon_region" {
+  description = "Região da Neon. aws-sa-east-1 (São Paulo) fica perto do Cloud Run em southamerica-east1."
+  type        = string
+  default     = "aws-sa-east-1"
+}
+
+variable "neon_max_cu" {
+  description = "Teto do autoscaling da Neon em CU (1 CU = 1 vCPU e 4 GB)"
+  type        = number
+  default     = 1
+}
+
+variable "neon_suspend_seconds" {
+  description = "Segundos sem conexão até a Neon desligar. null = padrão do plano (300). Nos planos pagos aceita 60 ou mais."
+  type        = number
+  default     = null
+}
+
+variable "database_url_version" {
+  description = "Aumente para regravar a URL do banco no Secret Manager (ex.: depois de trocar a senha na Neon)"
+  type        = number
+  default     = 1
+}
+
 variable "db_tier" {
-  description = "Máquina do Cloud SQL"
+  description = "Máquina do Cloud SQL (só com database = cloudsql)"
   type        = string
   default     = "db-custom-1-3840"
 }
 
 variable "db_high_availability" {
-  description = "Cloud SQL regional (alta disponibilidade). Recomendado em prod."
+  description = "Cloud SQL regional (alta disponibilidade, só com database = cloudsql)"
   type        = bool
   default     = false
 }
@@ -115,6 +155,42 @@ variable "llm_image" {
   default     = "vllm/vllm-openai:qwen4"
 }
 
+variable "llm_vertex_model" {
+  description = "Modelo aberto gerenciado do Vertex AI (pago por token, sem GPU nossa), ex.: google/gemma-4-26b-a4b-it-maas. Vazio = vLLM na nossa GPU."
+  type        = string
+  default     = ""
+}
+
+variable "llm_vertex_location" {
+  description = "Local do endpoint do Vertex (global ou uma região que tenha o modelo)"
+  type        = string
+  default     = "global"
+}
+
+variable "llm_tool_parser" {
+  description = "--tool-call-parser do vLLM (qwen4 para o Qwen4, qwen3_coder para o Qwen3.5)"
+  type        = string
+  default     = "qwen4"
+}
+
+variable "llm_reasoning_parser" {
+  description = "--reasoning-parser do vLLM (qwen4 ou qwen3)"
+  type        = string
+  default     = "qwen4"
+}
+
+variable "llm_max_model_len" {
+  description = "Contexto máximo do vLLM. Numa L4 (24 GB) use 32768."
+  type        = number
+  default     = 65536
+}
+
+variable "llm_extra_args" {
+  description = "Argumentos extras do vLLM (ex.: [\"--quantization\", \"fp8\"] para quantizar na subida)"
+  type        = list(string)
+  default     = []
+}
+
 variable "llm_base_url" {
   description = "Servidor compatível com OpenAI usado quando enable_gpu = false (ex.: um vLLM seu). Vazio = sem modelo de texto."
   type        = string
@@ -125,6 +201,21 @@ variable "inference_image" {
   description = "Imagem do serviço de inferência (inference/Dockerfile)"
   type        = string
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "live_tts_model" {
+  description = "Voz clonada da ligação na GPU. O 1.7B copia melhor a entonação; o 0.6B responde um pouco antes."
+  type        = string
+  default     = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+}
+
+variable "models_to_prefetch" {
+  description = "Repositórios do Hugging Face que o job de prefetch copia para o bucket de modelos. O modelo do vLLM (llm_hf_model) entra sozinho quando o texto roda na nossa GPU."
+  type        = list(string)
+  default = [
+    "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+  ]
 }
 
 variable "gpu_max_instances" {
@@ -153,4 +244,24 @@ variable "microsoft_client_id" {
 variable "microsoft_tenant" {
   type    = string
   default = "common"
+}
+
+# Orçamento ---------------------------------------------------------------
+
+variable "budget_alert" {
+  description = "Orçamento mensal: emails a 50%, 90% e 100% deste valor. 0 desliga orçamento e bloqueio."
+  type        = number
+  default     = 100
+}
+
+variable "budget_block" {
+  description = "Gasto do mês em que todos os serviços do Cloud Run são parados (escala manual 0)"
+  type        = number
+  default     = 120
+}
+
+variable "budget_currency" {
+  description = "Moeda da conta de faturamento (BRL, USD...)"
+  type        = string
+  default     = "BRL"
 }

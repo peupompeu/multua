@@ -25,7 +25,7 @@ output "anthropic_api_key_secret" {
 }
 
 output "llm_url" {
-  value = var.enable_gpu ? google_cloud_run_v2_service.llm[0].uri : null
+  value = local.llm_base_url
 }
 
 output "inference_url" {
@@ -46,4 +46,30 @@ output "webhook_urls" {
     slack    = "${local.api_public_url}/webhooks/slack"
     whatsapp = "${local.api_public_url}/webhooks/whatsapp"
   }
+}
+
+output "database" {
+  description = "Onde está o banco: host da Neon ou conexão do Cloud SQL"
+  value = local.use_neon ? {
+    provider = "neon"
+    host     = neon_project.main[0].database_host
+    project  = neon_project.main[0].id
+    } : {
+    provider = "cloudsql"
+    host     = google_sql_database_instance.main[0].connection_name
+    project  = var.project_id
+  }
+}
+
+output "build_service_account" {
+  value = google_service_account.build.id
+}
+
+output "prefetch_job" {
+  description = "Copia os pesos para o bucket: gcloud run jobs execute <este nome> --region <gpu_region> --wait"
+  value       = google_cloud_run_v2_job.prefetch.name
+}
+
+output "models_bucket" {
+  value = google_storage_bucket.models.name
 }

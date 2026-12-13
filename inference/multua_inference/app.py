@@ -56,7 +56,8 @@ def _warm_all(order: list[str]) -> None:
         "speak": lambda: backend.speak("Oi.", "pf_dora", 1.0),
         "transcribe": lambda: backend._load_whisper(),
         # No Mac com MLX a voz clonada do Estúdio usa o mesmo modelo da ligação.
-        "voice": lambda: live.load() if live.engine == "mlx" else backend._load_tts(),
+        # Na GPU da nuvem o Estúdio também usa o motor da ligação (CUDA graphs).
+        "voice": lambda: live.load() if live.engine in ("mlx", "cuda") else backend._load_tts(),
         "image": lambda: backend._load_flux(),
         "live": lambda: live.load(),
     }
@@ -190,8 +191,9 @@ async def live_say(body: LiveSayIn) -> Out:
 @app.post("/v1/voice", dependencies=[Depends(auth)])
 async def voice(body: VoiceIn) -> Out:
     ref = decode_audio(body.ref_audio_b64)
-    if live.engine == "mlx":
+    if live.engine in ("mlx", "cuda"):
         # qwen-tts (torch) não convive com o transformers do mlx-audio; no Mac a voz vai pelo MLX.
+        # Na GPU o motor da ligação já está carregado: não vale ocupar memória com um segundo modelo.
         key = f"estudio:{body.clone_id or hash(body.ref_audio_b64)}"
         live.remember(key, ref, body.ref_text)
         audio = await run_in_threadpool(live.say, key, body.text, body.language)

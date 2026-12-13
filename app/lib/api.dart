@@ -13,6 +13,10 @@ const apiUrl = String.fromEnvironment(
   defaultValue: 'http://localhost:8787',
 );
 
+/// App compilado para falar com a API na nuvem (API_URL fora desta máquina). Aí a
+/// ligação usa a GPU da nuvem, e o modelo de texto do Mac começa desligado.
+final bool apiInCloud = !RegExp(r'^https?://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:|/|$)').hasMatch(apiUrl);
+
 class ApiException implements Exception {
   ApiException(this.status, this.message, [this.reasons = const []]);
   final int status;

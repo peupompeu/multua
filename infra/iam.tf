@@ -4,6 +4,7 @@ resource "google_service_account" "api" {
 }
 
 resource "google_project_iam_member" "api_sql" {
+  count   = local.use_cloudsql ? 1 : 0
   project = var.project_id
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${google_service_account.api.email}"
@@ -45,4 +46,30 @@ resource "google_secret_manager_secret_iam_member" "gpu_secrets" {
   secret_id = each.value
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.gpu[0].email}"
+}
+
+# Cloud Build com conta própria (projetos novos não dão permissão à conta padrão).
+# Usada por deploy/cloud.sh: gcloud builds submit --service-account=...
+resource "google_service_account" "build" {
+  account_id   = "${local.name}-build"
+  display_name = "Multua build de imagens (${var.environment})"
+}
+
+resource "google_project_iam_member" "build" {
+  for_each = toset([
+    "roles/artifactregistry.writer",
+    "roles/logging.logWriter",
+    "roles/storage.objectViewer",
+  ])
+  project = var.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.build.email}"
+}
+
+# Texto pelo Vertex AI (modelos abertos gerenciados).
+resource "google_project_iam_member" "api_vertex" {
+  count   = var.llm_vertex_model != "" ? 1 : 0
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.api.email}"
 }

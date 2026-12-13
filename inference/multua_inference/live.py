@@ -7,8 +7,15 @@ O que importa aqui é o atraso. Por isso:
 - no Mac com Apple Silicon usa o Qwen3-TTS em MLX (mlx-audio), bem mais rápido
   que o PyTorch na CPU; nos outros lugares cai no motor de voz do backend.
 
-LIVE_TTS_ENGINE: auto (padrão), mlx ou backend.
-LIVE_TTS_MODEL: modelo MLX (padrão mlx-community/Qwen3-TTS-12Hz-0.6B-Base-6bit).
+- na GPU da nuvem (CUDA) usa o faster-qwen3-tts (MIT), que grava o modelo em
+  CUDA graphs e solta o áudio em trechos. Lá cabe o modelo 1.7B, que copia
+  melhor a entonação e não fecha tempo real no Mac.
+
+LIVE_TTS_ENGINE: auto (padrão), mlx, cuda ou backend.
+LIVE_TTS_MODEL: modelo da voz ao vivo. Padrão: mlx-community/Qwen3-TTS-12Hz-0.6B-Base-6bit
+  no MLX e Qwen/Qwen3-TTS-12Hz-1.7B-Base no CUDA (aceita uma pasta local).
+LIVE_TTS_CHUNK: passos do codec por trecho no CUDA (12 por segundo de áudio; padrão 4,
+  ~0,33 s: o primeiro trecho sai mais cedo).
 
 Medido num MacBook Air M4 (frases de ~4 s, referência de 6 s): o 6bit em streaming
 solta o primeiro trecho em ~0,4 s e gera duas vezes mais rápido que a fala (RTF
@@ -18,6 +25,7 @@ gerando ao mesmo tempo o RTF passa de 1, por isso o app reveza os dois.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import tempfile
@@ -45,6 +53,24 @@ def _mlx_available() -> bool:
     return True
 
 
+def _cuda_available() -> bool:
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return False
+        import faster_qwen3_tts  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+DEFAULT_MODELS = {
+    "mlx": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-6bit",
+    "cuda": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+}
+
+
 class LiveVoice:
     def __init__(self, backend) -> None:
         self.backend = backend
@@ -57,9 +83,10 @@ class LiveVoice:
         if backend.name != "models":
             engine = "backend"
         elif engine == "auto":
-            engine = "mlx" if _mlx_available() else "backend"
+            engine = "mlx" if _mlx_available() else "cuda" if _cuda_available() else "backend"
         self.engine = engine
-        self.model_id = os.environ.get("LIVE_TTS_MODEL", "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-6bit")
+        self.model_id = os.environ.get("LIVE_TTS_MODEL") or DEFAULT_MODELS.get(engine, DEFAULT_MODELS["mlx"])
+        self.chunk_steps = int(os.environ.get("LIVE_TTS_CHUNK", "4"))
         self._tmp = Path(tempfile.mkdtemp(prefix="multua-live-"))
 
     # Referências ------------------------------------------------------------
@@ -99,9 +126,15 @@ class LiveVoice:
         ref = clean(_trim(ref))
         n = int(ref.sr * limit)
         ref = Audio(ref.samples[:n], ref.sr)
-        path = self._tmp / f"{abs(hash(key))}.wav"
+        # O nome muda com o conteúdo: os motores guardam a referência codificada pelo
+        # caminho do arquivo, então uma referência nova não pode reaproveitar o nome.
+        digest = hashlib.sha1(ref.samples.tobytes() + (ref_text or "").encode()).hexdigest()[:16]
+        path = self._tmp / f"{digest}.wav"
         sf.write(path, ref.samples, ref.sr)
         with self._lock:
+            old = self._voices.get(key)
+            if old is not None and old[2] != path:
+                old[2].unlink(missing_ok=True)
             self._voices[key] = (ref, (ref_text or None), path)
             self._voices.move_to_end(key)
             while len(self._voices) > MAX_VOICES:
@@ -113,6 +146,22 @@ class LiveVoice:
     def load(self) -> None:
         if self.engine == "mlx":
             self._load_mlx()
+        elif self.engine == "cuda":
+            self._load_cuda()
+
+    def _load_cuda(self):
+        with self._lock:
+            if self._model is None:
+                _patch_qwen_tts_rope()
+                from faster_qwen3_tts import FasterQwen3TTS
+
+                model = FasterQwen3TTS.from_pretrained(self.model_id)
+                # Captura os CUDA graphs agora, e não na primeira frase da ligação.
+                warmup = getattr(model, "warmup", None)
+                if callable(warmup):
+                    warmup(prefill_len=100)
+                self._model = model
+        return self._model
 
     def _load_mlx(self):
         with self._lock:
@@ -126,11 +175,19 @@ class LiveVoice:
         ref, ref_text, path = self._voices[key]
         if self.engine == "mlx":
             return self._say_mlx(path, ref_text, text, language)
+        if self.engine == "cuda":
+            parts = list(self.stream(key, text, language))
+            if not parts:
+                raise ValueError("a voz não gerou áudio")
+            return Audio(np.concatenate([p.samples for p in parts]), parts[0].sr)
         return self.backend.voice(text, language, ref, ref_text)
 
     def stream(self, key: str, text: str, language: str = "Portuguese") -> Iterator[Audio]:
         """A frase em trechos de ~0,3 s, assim que cada um fica pronto."""
         ref, ref_text, path = self._voices[key]
+        if self.engine == "cuda":
+            yield from self._stream_cuda(path, ref_text, text, language)
+            return
         if self.engine != "mlx":
             yield self.backend.voice(text, language, ref, ref_text)
             return
@@ -146,6 +203,18 @@ class LiveVoice:
                 if chunk.size:
                     yield Audio(chunk, int(getattr(r, "sample_rate", 0) or sr))
 
+    def _stream_cuda(self, path: Path, ref_text: str | None, text: str, language: str) -> Iterator[Audio]:
+        model = self._load_cuda()
+        # Sem a transcrição da referência, só o timbre (x-vector) é copiado.
+        kwargs = {"ref_text": ref_text} if ref_text else {"xvec_only": True}
+        with self._gen:
+            for chunk, sr, _timing in model.generate_voice_clone_streaming(
+                text=text, language=language, ref_audio=str(path), chunk_size=self.chunk_steps, **kwargs
+            ):
+                a = _to_numpy(chunk)
+                if a.size:
+                    yield Audio(a, int(sr))
+
     def _say_mlx(self, path: Path, ref_text: str | None, text: str, language: str) -> Audio:
         model = self._load_mlx()
         with self._gen:
@@ -160,6 +229,45 @@ class LiveVoice:
             raise ValueError("a voz não gerou áudio")
         sr = int(getattr(results[0], "sample_rate", 0) or getattr(model, "sample_rate", 24000))
         return Audio(np.concatenate(parts), sr)
+
+
+def _patch_qwen_tts_rope() -> None:
+    """O qwen-tts-hf registra um RoPE "default" que lê `config.rope_theta`. No
+    transformers 5 o valor mudou para `config.rope_parameters["rope_theta"]` (o
+    MimiConfig do tokenizer nem tem mais o atributo) e a voz não carregava:
+    "'MimiConfig' object has no attribute 'rope_theta'". Troca por uma versão que
+    procura nos dois lugares."""
+    try:
+        import qwen_tts._transformers_compat as compat
+        from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
+    except ImportError:
+        return
+    original = getattr(compat, "_default_rope_parameters", None)
+    if original is None or getattr(original, "_multua", False):
+        return
+
+    def robust(config, device=None, seq_len=None, layer_type=None):
+        if getattr(config, "rope_theta", None) is None:
+            params = getattr(config, "rope_parameters", None) or {}
+            if layer_type and isinstance(params.get(layer_type), dict):
+                params = params[layer_type]
+            theta = params.get("rope_theta", 10000.0) if isinstance(params, dict) else 10000.0
+            try:
+                object.__setattr__(config, "rope_theta", theta)
+            except Exception:  # noqa: BLE001
+                pass
+        return original(config, device, seq_len, layer_type)
+
+    robust._multua = True  # type: ignore[attr-defined]
+    compat._default_rope_parameters = robust
+    compat.patch_transformers_rope_registry()
+    ROPE_INIT_FUNCTIONS["default"] = robust
+
+
+def _to_numpy(chunk) -> np.ndarray:
+    if hasattr(chunk, "detach"):  # tensor do torch
+        chunk = chunk.detach().float().cpu().numpy()
+    return np.asarray(chunk, dtype=np.float32).reshape(-1)
 
 
 def _resample(a: Audio, sr: int) -> Audio:

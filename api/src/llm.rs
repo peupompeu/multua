@@ -22,6 +22,48 @@ pub struct OpenAiCompat {
     base_url: String,
     api_key: Option<String>,
     pub model: String,
+    /// Vertex AI (modelos abertos gerenciados, pagos por token): a URL termina em
+    /// `/endpoints/openapi` e a autenticação é o token da conta de serviço do Cloud Run.
+    vertex: Option<VertexAuth>,
+}
+
+/// Token OAuth da conta de serviço, lido do servidor de metadados e guardado até perto de expirar.
+#[derive(Clone, Default)]
+pub struct VertexAuth {
+    cached: std::sync::Arc<tokio::sync::Mutex<Option<(String, std::time::Instant)>>>,
+}
+
+impl VertexAuth {
+    const METADATA: &'static str =
+        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token";
+
+    async fn token(&self, http: &reqwest::Client) -> AppResult<String> {
+        let mut guard = self.cached.lock().await;
+        if let Some((t, until)) = guard.as_ref()
+            && std::time::Instant::now() < *until
+        {
+            return Ok(t.clone());
+        }
+        let v: Value = http
+            .get(Self::METADATA)
+            .header("Metadata-Flavor", "Google")
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| AppError::Unavailable(format!("sem token do Google para o Vertex: {e}")))?
+            .json()
+            .await
+            .map_err(|e| anyhow::anyhow!(e))?;
+        let token = v["access_token"].as_str().unwrap_or_default().to_string();
+        let ttl = v["expires_in"].as_u64().unwrap_or(300).saturating_sub(120);
+        *guard = Some((token.clone(), std::time::Instant::now() + std::time::Duration::from_secs(ttl)));
+        Ok(token)
+    }
+}
+
+/// A URL é do Vertex AI (endpoint compatível com a OpenAI)?
+pub fn is_vertex(base_url: &str) -> bool {
+    base_url.contains("aiplatform.googleapis.com")
 }
 
 impl Llm {
@@ -33,13 +75,17 @@ impl Llm {
                 base_url: config.llm_base_url.trim_end_matches('/').to_string(),
                 api_key: config.llm_api_key.clone(),
                 model: config.llm_model.clone(),
+                vertex: is_vertex(&config.llm_base_url).then(VertexAuth::default),
             }),
         }
     }
 
     pub fn describe(&self) -> Value {
         match self {
-            Llm::OpenAi(o) => json!({ "provider": "open_source", "model": o.model }),
+            Llm::OpenAi(o) => json!({
+                "provider": if o.vertex.is_some() { "vertex" } else { "open_source" },
+                "model": o.model,
+            }),
             Llm::Claude(c) => json!({ "provider": "claude", "model": c.model }),
         }
     }
@@ -97,17 +143,27 @@ fn openai_messages(system: &str, turns: &[ChatTurn]) -> Vec<Value> {
 }
 
 impl OpenAiCompat {
-    fn post(&self, body: &Value) -> reqwest::RequestBuilder {
-        let mut req = self.http.post(format!("{}/v1/chat/completions", self.base_url)).json(body);
-        if let Some(k) = &self.api_key {
-            req = req.bearer_auth(k);
+    async fn post(&self, body: &Value) -> AppResult<reqwest::RequestBuilder> {
+        let Some(vertex) = &self.vertex else {
+            let mut req = self.http.post(format!("{}/v1/chat/completions", self.base_url)).json(body);
+            if let Some(k) = &self.api_key {
+                req = req.bearer_auth(k);
+            }
+            return Ok(req);
+        };
+        // O Vertex não conhece chat_template_kwargs (é coisa do vLLM).
+        let mut body = body.clone();
+        if let Some(o) = body.as_object_mut() {
+            o.remove("chat_template_kwargs");
         }
-        req
+        let token = vertex.token(&self.http).await?;
+        Ok(self.http.post(format!("{}/chat/completions", self.base_url)).bearer_auth(token).json(&body))
     }
 
     async fn complete(&self, body: Value) -> AppResult<String> {
         let resp = self
             .post(&body)
+            .await?
             .send()
             .await
             .map_err(|e| AppError::Unavailable(format!("modelo de texto indisponível: {e}")))?;
@@ -128,6 +184,7 @@ impl OpenAiCompat {
         });
         let resp = self
             .post(&body)
+            .await?
             .send()
             .await
             .map_err(|e| AppError::Unavailable(format!("modelo de texto indisponível: {e}")))?;
