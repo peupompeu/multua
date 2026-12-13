@@ -60,3 +60,10 @@ String? textFromAttributedBody(Uint8List blob) {
   }
   return null;
 }
+
+/// Etapa da preparação do modelo local (fraction nula = sem medida de progresso).
+class SetupProgress {
+  const SetupProgress(this.step, [this.fraction]);
+  final String step;
+  final double? fraction;
+}

@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:camera_macos/camera_macos.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -225,4 +227,164 @@ Future<List<PhotoThumb>> photoBatch(int page, {int size = 32}) async {
     if (data != null) out.add(PhotoThumb(a.id, data));
   }
   return out;
+}
+
+// Modelo de texto local ---------------------------------------------------------
+
+/// Ollama fixo e conferido por SHA-256, baixado só quando o Mac não tem nenhum.
+const _ollamaVersion = 'v0.40.22';
+const _ollamaSha256 =
+    '52d17a0e4611b998c30aab437361a93503e0a9d0c9dc89e8f7eec21794aaa042';
+const _ollamaUrl =
+    'https://github.com/ollama/ollama/releases/download/$_ollamaVersion/ollama-darwin.tgz';
+
+/// Servidor que o próprio app subiu (fica rodando enquanto o app estiver aberto).
+Process? _ollama;
+
+Future<int> memoryGb() async {
+  final r = await Process.run('/usr/sbin/sysctl', ['-n', 'hw.memsize']);
+  return (int.tryParse(r.stdout.toString().trim()) ?? 0) ~/ (1 << 30);
+}
+
+Future<Directory> _ollamaDir() async =>
+    Directory('${(await getApplicationSupportDirectory()).path}/ollama');
+
+Future<String?> _findOllama() async {
+  for (final p in [
+    '${(await _ollamaDir()).path}/ollama',
+    '/opt/homebrew/bin/ollama',
+    '/usr/local/bin/ollama',
+    '/Applications/Ollama.app/Contents/Resources/ollama',
+  ]) {
+    if (File(p).existsSync()) return p;
+  }
+  return null;
+}
+
+Stream<double> _downloadOllama(http.Client client) async* {
+  final dir = await _ollamaDir();
+  await dir.create(recursive: true);
+  final tgz = File('${dir.path}/ollama-darwin.tgz');
+  final res = await client.send(http.Request('GET', Uri.parse(_ollamaUrl)));
+  if (res.statusCode != 200) {
+    throw NativeUnavailable('não consegui baixar o Ollama (${res.statusCode})');
+  }
+  final total = res.contentLength ?? 0;
+  final sink = tgz.openWrite();
+  var got = 0;
+  try {
+    await for (final chunk in res.stream) {
+      sink.add(chunk);
+      got += chunk.length;
+      if (total > 0) yield got / total;
+    }
+  } finally {
+    await sink.close();
+  }
+  try {
+    final sum = await Process.run('/usr/bin/shasum', ['-a', '256', tgz.path]);
+    if (!sum.stdout.toString().startsWith(_ollamaSha256)) {
+      throw NativeUnavailable('o Ollama baixado não confere (SHA-256)');
+    }
+    final tar = await Process.run('/usr/bin/tar', [
+      '-xzf',
+      tgz.path,
+      '-C',
+      dir.path,
+    ]);
+    if (tar.exitCode != 0) {
+      throw NativeUnavailable('não consegui extrair o Ollama: ${tar.stderr}');
+    }
+  } finally {
+    if (tgz.existsSync()) await tgz.delete();
+  }
+}
+
+/// Deixa o modelo de texto pronto no Mac sem a pessoa instalar nada: usa o servidor
+/// que já estiver rodando; senão sobe o Ollama instalado ou baixa um para a pasta do
+/// app; por fim baixa o modelo, se ele ainda não estiver no Mac.
+Stream<SetupProgress> prepareLocalModel(String baseUrl, String model) async* {
+  final client = http.Client();
+  Future<bool> up() async {
+    try {
+      final r = await client
+          .get(Uri.parse('$baseUrl/api/version'))
+          .timeout(const Duration(seconds: 2));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> hasModel() async {
+    final r = await client.get(Uri.parse('$baseUrl/api/tags'));
+    final list = (jsonDecode(r.body) as Map)['models'] as List? ?? const [];
+    return list.any((m) => m['name'] == model || m['model'] == model);
+  }
+
+  try {
+    if (!await up()) {
+      var bin = await _findOllama();
+      if (bin == null) {
+        yield const SetupProgress('Baixando o Ollama', 0);
+        await for (final f in _downloadOllama(client)) {
+          yield SetupProgress('Baixando o Ollama', f);
+        }
+        bin = await _findOllama();
+        if (bin == null) {
+          throw NativeUnavailable('não consegui instalar o Ollama');
+        }
+      }
+      yield const SetupProgress('Ligando o servidor local');
+      final uri = Uri.parse(baseUrl);
+      _ollama ??= await Process.start(
+        bin,
+        ['serve'],
+        environment: {'OLLAMA_HOST': '${uri.host}:${uri.port}'},
+      );
+      _ollama!.exitCode.then((_) => _ollama = null);
+      for (var i = 0; i < 60 && !await up(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (!await up()) throw NativeUnavailable('o servidor local não ligou');
+    }
+    if (!await hasModel()) {
+      final step = 'Baixando o modelo $model';
+      yield SetupProgress(step, 0);
+      final res = await client.send(
+        http.Request('POST', Uri.parse('$baseUrl/api/pull'))
+          ..body = jsonEncode({'model': model, 'stream': true}),
+      );
+      if (res.statusCode != 200) {
+        throw NativeUnavailable(
+          'o servidor local recusou o download (${res.statusCode})',
+        );
+      }
+      // Cada camada do modelo informa o próprio total; o progresso é a soma delas.
+      final total = <String, int>{}, done = <String, int>{};
+      await for (final line
+          in res.stream
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (line.trim().isEmpty) continue;
+        final ev = jsonDecode(line) as Map;
+        if (ev['error'] != null) throw NativeUnavailable('${ev['error']}');
+        final d = ev['digest'] as String?;
+        if (d != null && ev['total'] is int) {
+          total[d] = ev['total'] as int;
+          done[d] = (ev['completed'] as int?) ?? 0;
+          final t = total.values.fold(0, (a, b) => a + b);
+          if (t > 0) {
+            yield SetupProgress(step, done.values.fold(0, (a, b) => a + b) / t);
+          }
+        }
+      }
+      if (!await hasModel()) {
+        throw NativeUnavailable('o download do modelo não terminou');
+      }
+    }
+    yield const SetupProgress('Pronto', 1);
+  } finally {
+    client.close();
+  }
 }

@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'native/native.dart';
 import 'api.dart' show ChatStreamEvent, ChatDelta, ChatDone, ChatError;
 import 'sse.dart';
 
@@ -27,6 +29,36 @@ class LocalLlm {
   String? get model => _prefs.getString(_modelKey);
   set model(String? v) =>
       v == null ? _prefs.remove(_modelKey) : _prefs.setString(_modelKey, v);
+
+  /// Preparação automática no Mac: etapa atual (null = nada em andamento) e último erro.
+  final setup = ValueNotifier<SetupProgress?>(null);
+  final setupError = ValueNotifier<String?>(null);
+  bool _preparing = false;
+
+  /// Modelo para este Mac: o Qwen4 ocupa cerca de 37 GB, então só com 48 GB ou mais.
+  static String modelFor(int memoryGb) =>
+      memoryGb >= 48 ? 'qwen4:35b-a3b' : recommendedModel;
+
+  /// Instala (se preciso), liga o servidor local e baixa o modelo, sem a pessoa fazer nada.
+  Future<void> prepare() async {
+    if (!nativeMac || _preparing) return;
+    _preparing = true;
+    setupError.value = null;
+    try {
+      final m = modelFor(await memoryGb());
+      await for (final p in prepareLocalModel(baseUrl, m)) {
+        setup.value = p;
+      }
+      model ??= m;
+      // Na primeira vez que fica pronto, o clone passa a pensar no Mac (a pessoa pode voltar à nuvem).
+      if (_prefs.getBool(_enabledKey) == null) enabled = true;
+    } catch (e) {
+      setup.value = null;
+      setupError.value = e.toString();
+    } finally {
+      _preparing = false;
+    }
+  }
 
   /// Modelos instalados no servidor local, ou null se ele não respondeu.
   Future<List<String>?> models() async {

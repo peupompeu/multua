@@ -62,6 +62,7 @@ class _RootState extends State<Root> {
   void initState() {
     super.initState();
     _refresh();
+    _local.prepare();
   }
 
   Future<void> _refresh() async {

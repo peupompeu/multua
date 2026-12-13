@@ -36,3 +36,8 @@ Widget cameraPreview({
 
 Future<bool> requestPhotos() async => false;
 Future<List<PhotoThumb>> photoBatch(int page, {int size = 32}) async => [];
+
+Future<int> memoryGb() async => 0;
+
+Stream<SetupProgress> prepareLocalModel(String baseUrl, String model) =>
+    Stream.error(_off());

@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -104,7 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         'modelo encontrado',
                         'modelos encontrados',
                       )
-                    : 'Precisa do Ollama, LM Studio ou MLX rodando',
+                    : 'O app instala e liga o modelo sozinho',
                 onTap: found && _models!.isNotEmpty
                     ? () => setState(() => local.enabled = true)
                     : null,
@@ -169,21 +168,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                     ],
                   )
-                else ...[
-                  const Text(
-                    'Para rodar no Mac (Apple Silicon, 32 GB de memória ou mais para o modelo recomendado):',
-                    style: TextStyle(color: MultuaColors.muted),
-                  ),
-                  const SizedBox(height: 10),
-                  const _Command('brew install ollama && ollama serve'),
-                  const SizedBox(height: 6),
-                  const _Command('ollama pull ${LocalLlm.recommendedModel}'),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Com menos memória, use uma versão menor do Qwen 3 e escolha aqui.',
-                    style: TextStyle(color: MultuaColors.dim, fontSize: 13),
-                  ),
-                ],
+                else
+                  _LocalSetup(local: local, onReady: _check),
               ],
             ),
           ),
@@ -205,6 +191,99 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Andamento da instalação automática do modelo local (Ollama + modelo).
+class _LocalSetup extends StatefulWidget {
+  const _LocalSetup({required this.local, required this.onReady});
+  final LocalLlm local;
+  final VoidCallback onReady;
+
+  @override
+  State<_LocalSetup> createState() => _LocalSetupState();
+}
+
+class _LocalSetupState extends State<_LocalSetup> {
+  @override
+  void initState() {
+    super.initState();
+    widget.local.setup.addListener(_onStep);
+  }
+
+  @override
+  void dispose() {
+    widget.local.setup.removeListener(_onStep);
+    super.dispose();
+  }
+
+  void _onStep() {
+    if (widget.local.setup.value?.fraction == 1) widget.onReady();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.local.setup,
+        widget.local.setupError,
+      ]),
+      builder: (context, _) {
+        final step = widget.local.setup.value;
+        final error = widget.local.setupError.value;
+        if (error != null) {
+          return Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Não deu para preparar o modelo: $error',
+                  style: const TextStyle(color: MultuaColors.error),
+                ),
+              ),
+              const SizedBox(width: 10),
+              OutlinedButton(
+                onPressed: widget.local.prepare,
+                child: const Text('Tentar de novo'),
+              ),
+            ],
+          );
+        }
+        if (step == null) {
+          return Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'O Multua baixa e liga o modelo aberto neste Mac. Na primeira vez são alguns GB.',
+                  style: TextStyle(color: MultuaColors.muted),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton(
+                onPressed: widget.local.prepare,
+                child: const Text('Instalar e ligar'),
+              ),
+            ],
+          );
+        }
+        final pct = step.fraction;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              pct == null
+                  ? step.step
+                  : '${step.step} · ${(pct * 100).floor()}%',
+              style: const TextStyle(color: MultuaColors.muted),
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(value: pct, minHeight: 4),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -271,40 +350,6 @@ class _ModeCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Command extends StatelessWidget {
-  const _Command(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: MultuaColors.hairline),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontFamily: 'Menlo', fontSize: 13),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Copiar',
-            icon: const Icon(Icons.copy, size: 15),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: text));
-              toast(context, 'Copiado.');
-            },
-          ),
-        ],
       ),
     );
   }
