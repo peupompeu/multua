@@ -16,6 +16,7 @@ resource "google_secret_manager_secret_iam_member" "api_secrets" {
       database_url      = google_secret_manager_secret.database_url.id
       anthropic_api_key = google_secret_manager_secret.anthropic_api_key.id
       admin_password    = google_secret_manager_secret.admin_password.id
+      resend_api_key    = google_secret_manager_secret.resend_api_key.id
     },
     { for k, s in google_secret_manager_secret.generated : k => s.id },
     { for k, s in google_secret_manager_secret.provider : k => s.id },

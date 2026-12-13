@@ -24,6 +24,7 @@ locals {
     GOOGLE_CLIENT_ID    = var.google_client_id
     MICROSOFT_CLIENT_ID = var.microsoft_client_id
     MICROSOFT_TENANT    = var.microsoft_tenant
+    EMAIL_FROM          = var.email_from
   }
   api_secret_env = {
     TOKEN_ENCRYPTION_KEY    = google_secret_manager_secret.generated["token-encryption-key"].secret_id
@@ -35,6 +36,7 @@ locals {
     MICROSOFT_CLIENT_SECRET = google_secret_manager_secret.provider["microsoft-client-secret"].secret_id
     WHATSAPP_APP_SECRET     = google_secret_manager_secret.provider["whatsapp-app-secret"].secret_id
     WHATSAPP_VERIFY_TOKEN   = google_secret_manager_secret.provider["whatsapp-verify-token"].secret_id
+    RESEND_API_KEY          = google_secret_manager_secret.resend_api_key.secret_id
   }
 
   cors_origins = concat(

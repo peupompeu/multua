@@ -11,3 +11,7 @@ admin_email = "voce@exemplo.com"
 # api_image        = "southamerica-east1-docker.pkg.dev/meu-projeto-gcp/multua/api:<tag>"
 # backoffice_image = "southamerica-east1-docker.pkg.dev/meu-projeto-gcp/multua/backoffice:<tag>"
 # webapp_image     = "southamerica-east1-docker.pkg.dev/meu-projeto-gcp/multua/webapp:<tag>"
+
+# Remetente dos emails (recuperação de senha). Precisa ser de um domínio verificado no Resend;
+# a chave fica só no Secret Manager, no segredo multua-<env>-resend-api-key.
+# email_from = "Multua <conta@mail.multua.com>"

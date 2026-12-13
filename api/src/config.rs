@@ -33,6 +33,10 @@ pub struct Config {
     pub whatsapp_verify_token: Option<String>,
     /// Intervalo da sincronização dos canais por polling (Gmail, Google Chat, Teams, Meet).
     pub sync_interval_secs: u64,
+    /// Chave do Resend (envio de email). Sem ela a recuperação de senha fica desligada.
+    pub resend_api_key: Option<String>,
+    /// Remetente dos emails, ex.: "Multua <conta@multua.app>" (domínio verificado no Resend).
+    pub email_from: String,
 }
 
 #[derive(Debug, Clone)]
@@ -77,6 +81,8 @@ impl Config {
             whatsapp_app_secret: get("WHATSAPP_APP_SECRET"),
             whatsapp_verify_token: get("WHATSAPP_VERIFY_TOKEN"),
             sync_interval_secs: get("SYNC_INTERVAL_SECS").and_then(|v| v.parse().ok()).unwrap_or(60),
+            resend_api_key: get("RESEND_API_KEY"),
+            email_from: get("EMAIL_FROM").unwrap_or_else(|| "Multua <onboarding@resend.dev>".into()),
         })
     }
 }
