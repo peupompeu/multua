@@ -276,7 +276,32 @@ class LocalRuntime extends LocalRuntimeBase {
   Future<void> download(Uri uri, File out, int size, String? sha256hex) =>
       _download(uri, out, size, sha256hex);
 
+  /// Conexão que cai no meio (Wi-Fi, CDN) é comum em ~6 GB: retoma do ponto
+  /// onde parou, com espera crescente, antes de desistir.
   Future<void> _download(Uri uri, File out, int size, String? sha256hex) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await _downloadOnce(uri, out, size, sha256hex);
+      } on _Paused {
+        rethrow;
+      } catch (e) {
+        final dropped =
+            e is http.ClientException ||
+            e is SocketException ||
+            e is TimeoutException ||
+            e == 'download incompleto, tente de novo';
+        if (!dropped || attempt >= 8 || _cancel) rethrow;
+        await Future<void>.delayed(Duration(seconds: 2 * attempt));
+      }
+    }
+  }
+
+  Future<void> _downloadOnce(
+    Uri uri,
+    File out,
+    int size,
+    String? sha256hex,
+  ) async {
     var have = await out.exists() ? await out.length() : 0;
     if (have > size) {
       await out.delete();
@@ -315,7 +340,10 @@ class LocalRuntime extends LocalRuntimeBase {
       );
       var last = DateTime.now();
       try {
-        await for (final chunk in res.stream) {
+        // Sem bytes por 60 s = conexão travada: cai no retry de _download.
+        await for (final chunk in res.stream.timeout(
+          const Duration(seconds: 60),
+        )) {
           if (_cancel) throw _Paused();
           sink.add(chunk);
           doneBytes += chunk.length;
