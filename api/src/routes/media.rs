@@ -24,11 +24,13 @@ pub struct MediaJob {
     pub provider: Option<String>,
     pub result_mime: Option<String>,
     pub error: Option<String>,
+    pub options: serde_json::Value,
+    pub report: Option<serde_json::Value>,
     pub created_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
 }
 
-const JOB_COLS: &str = "id, modality, prompt, status, provider, result_mime, error, created_at, finished_at";
+const JOB_COLS: &str = "id, modality, prompt, status, provider, result_mime, error, options, report, created_at, finished_at";
 const MAX_REFERENCE_BYTES: usize = 15 * 1024 * 1024;
 
 pub async fn list(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Vec<MediaJob>>> {
@@ -45,11 +47,52 @@ pub async fn list(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResul
 pub struct GenerateBody {
     pub modality: String,
     pub prompt: String,
+    #[serde(default)]
+    pub options: Option<serde_json::Value>,
+}
+
+/// Opções aceitas por modalidade. Hoje só a letra à mão tem: acabamento, página e
+/// altura da letra em milímetros.
+fn clean_options(modality: Modality, raw: Option<serde_json::Value>) -> AppResult<serde_json::Value> {
+    let raw = raw.unwrap_or_else(|| json!({}));
+    if modality != Modality::Handwriting {
+        return Ok(json!({}));
+    }
+    let mut out = json!({});
+    if let Some(f) = raw.get("finish").and_then(|v| v.as_str()) {
+        if !["limpo", "papel", "foto", "digitalizacao"].contains(&f) {
+            return Err(AppError::BadRequest("acabamento deve ser limpo, papel, foto ou digitalizacao".into()));
+        }
+        out["finish"] = json!(f);
+    }
+    if let Some(p) = raw.get("page").and_then(|v| v.as_str()) {
+        if !["a4", "a5", "carta"].contains(&p) {
+            return Err(AppError::BadRequest("página deve ser a4, a5 ou carta".into()));
+        }
+        out["page"] = json!(p);
+    }
+    if let Some(x) = raw.get("xh_mm").and_then(|v| v.as_f64()) {
+        if !(1.5..=6.0).contains(&x) {
+            return Err(AppError::BadRequest("altura da letra entre 1,5 e 6 mm".into()));
+        }
+        out["xh_mm"] = json!(x);
+    }
+    Ok(out)
 }
 
 pub async fn generate(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<GenerateBody>) -> AppResult<Json<MediaJob>> {
     let c = require_clone(&st, u.id).await?;
     let modality = Modality::parse(&b.modality).ok_or_else(|| AppError::BadRequest("modalidade inválida".into()))?;
+    let options = clean_options(modality, b.options)?;
+    if modality == Modality::Handwriting {
+        if b.prompt.chars().count() > 4000 {
+            return Err(AppError::BadRequest("texto longo demais para escrever à mão (até 4000 caracteres)".into()));
+        }
+        if media::looks_like_signature(&b.prompt, &[&u.name, &c.display_name]) {
+            auth::audit(&st.db, Some(u.id), "media.blocked", Some(c.id.to_string()), json!({ "modality": modality, "reasons": ["assinatura"] })).await;
+            return Err(AppError::PolicyBlocked(vec!["o clone de letra não reproduz assinaturas nem o seu nome sozinho".into()]));
+        }
+    }
     let has_consent: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM consents WHERE clone_id = $1 AND modality = $2 AND revoked_at IS NULL AND terms_version = $3",
     )
@@ -80,8 +123,8 @@ pub async fn generate(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b)
         None => ("failed", None, Some("serviço de inferência não configurado (INFERENCE_URL)".to_string())),
     };
     let job: MediaJob = sqlx::query_as(&format!(
-        "INSERT INTO media_jobs (id, clone_id, requested_by, modality, prompt, status, provider, error)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {JOB_COLS}"
+        "INSERT INTO media_jobs (id, clone_id, requested_by, modality, prompt, status, provider, error, options)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {JOB_COLS}"
     ))
     .bind(Uuid::new_v4())
     .bind(c.id)
@@ -91,29 +134,41 @@ pub async fn generate(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b)
     .bind(status)
     .bind(provider)
     .bind(error)
+    .bind(&options)
     .fetch_one(&st.db)
     .await?;
     auth::audit(&st.db, Some(u.id), "media.request", Some(job.id.to_string()), json!({ "modality": modality })).await;
 
     if let Some(inf) = st.inference.clone() {
-        tokio::spawn(run_job(st.clone(), inf, job.id, c.id, modality, job.prompt.clone(), refs));
+        tokio::spawn(run_job(st.clone(), inf, job.id, c.id, modality, job.prompt.clone(), refs, options));
     }
     Ok(Json(job))
 }
 
-async fn run_job(st: AppState, inf: Inference, job_id: Uuid, clone_id: Uuid, modality: Modality, prompt: String, refs: Vec<Reference>) {
+#[allow(clippy::too_many_arguments)]
+async fn run_job(
+    st: AppState,
+    inf: Inference,
+    job_id: Uuid,
+    clone_id: Uuid,
+    modality: Modality,
+    prompt: String,
+    refs: Vec<Reference>,
+    options: serde_json::Value,
+) {
     let _ = sqlx::query("UPDATE media_jobs SET status = 'running', started_at = now() WHERE id = $1")
         .bind(job_id)
         .execute(&st.db)
         .await;
-    let result = inf.generate(modality, &prompt, &clone_id.to_string(), &refs).await;
+    let result = inf.generate(modality, &prompt, &clone_id.to_string(), &refs, &options).await;
     let q = match result {
-        Ok((mime, data)) => sqlx::query(
-            "UPDATE media_jobs SET status = 'done', result_mime = $2, result = $3, finished_at = now() WHERE id = $1",
+        Ok(out) => sqlx::query(
+            "UPDATE media_jobs SET status = 'done', result_mime = $2, result = $3, report = $4, finished_at = now() WHERE id = $1",
         )
         .bind(job_id)
-        .bind(mime)
-        .bind(data),
+        .bind(out.mime)
+        .bind(out.data)
+        .bind(out.report),
         Err(e) => {
             tracing::warn!(%job_id, error = %e, "geração falhou");
             sqlx::query("UPDATE media_jobs SET status = 'failed', error = $2, finished_at = now() WHERE id = $1")
@@ -155,24 +210,25 @@ pub struct ReferenceMeta {
     pub bytes: i32,
     pub transcript: Option<String>,
     pub source: String,
+    pub meta: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
 
 async fn load_references(st: &AppState, clone_id: Uuid) -> AppResult<Vec<Reference>> {
-    let rows: Vec<(String, Vec<u8>, Option<String>)> = sqlx::query_as(
-        "SELECT kind, data, transcript FROM media_references WHERE clone_id = $1 ORDER BY created_at DESC",
+    let rows: Vec<(String, Vec<u8>, Option<String>, serde_json::Value)> = sqlx::query_as(
+        "SELECT kind, data, transcript, meta FROM media_references WHERE clone_id = $1 ORDER BY created_at DESC",
     )
     .bind(clone_id)
     .fetch_all(&st.db)
     .await?;
-    Ok(rows.into_iter().map(|(kind, data, transcript)| Reference { kind, data, transcript }).collect())
+    Ok(rows.into_iter().map(|(kind, data, transcript, meta)| Reference { kind, data, transcript, meta }).collect())
 }
 
 pub async fn list_references(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Vec<ReferenceMeta>>> {
     let c = require_clone(&st, u.id).await?;
     Ok(Json(
         sqlx::query_as(
-            "SELECT id, kind, mime, octet_length(data) AS bytes, transcript, source, created_at
+            "SELECT id, kind, mime, octet_length(data) AS bytes, transcript, source, meta, created_at
              FROM media_references WHERE clone_id = $1 ORDER BY created_at DESC",
         )
         .bind(c.id)
@@ -187,15 +243,38 @@ pub struct ReferenceBody {
     pub mime: String,
     pub data_b64: String,
     pub transcript: Option<String>,
+    /// Letra à mão: "corrido" (texto normal) ou "isolado" (folha de letras soltas).
+    pub sample_kind: Option<String>,
 }
 
 pub async fn add_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<ReferenceBody>) -> AppResult<Json<ReferenceMeta>> {
     let c = require_clone(&st, u.id).await?;
+    let image = matches!(b.mime.as_str(), "image/png" | "image/jpeg" | "image/webp");
     let ok_mime = match b.kind.as_str() {
         "voice" => b.mime.starts_with("audio/"),
-        "face" => matches!(b.mime.as_str(), "image/png" | "image/jpeg" | "image/webp"),
-        _ => return Err(AppError::BadRequest("tipo deve ser voice ou face".into())),
+        "face" | "handwriting" | "paper" => image,
+        _ => return Err(AppError::BadRequest("tipo deve ser voice, face, handwriting ou paper".into())),
     };
+    let mut meta = json!({});
+    let mut source = "upload";
+    if b.kind == "handwriting" || b.kind == "paper" {
+        // Amostra de letra só com a fonte "Letra à mão" ligada (consentimento próprio).
+        if !crate::absorb::is_enabled(&st, c.id, "handwriting").await? {
+            return Err(AppError::PolicyBlocked(vec!["ligue \"Letra à mão\" em Aprender e aceite o termo antes de enviar páginas".into()]));
+        }
+        source = "handwriting";
+    }
+    if b.kind == "handwriting" {
+        let t = b.transcript.as_deref().unwrap_or("").trim();
+        if t.chars().filter(|c| c.is_alphanumeric()).count() < 3 {
+            return Err(AppError::BadRequest("copie o texto da página, com as mesmas quebras de linha".into()));
+        }
+        let k = b.sample_kind.as_deref().unwrap_or("corrido");
+        if k != "corrido" && k != "isolado" {
+            return Err(AppError::BadRequest("amostra deve ser corrido ou isolado".into()));
+        }
+        meta = json!({ "sample_kind": k });
+    }
     if !ok_mime {
         return Err(AppError::BadRequest("formato de arquivo não aceito para este tipo".into()));
     }
@@ -212,8 +291,8 @@ pub async fn add_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Js
             transcript = inf.transcribe(&data).await.ok().filter(|t| !t.trim().is_empty());
         }
     let meta: ReferenceMeta = sqlx::query_as(
-        "INSERT INTO media_references (id, clone_id, kind, mime, data, transcript) VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, kind, mime, octet_length(data) AS bytes, transcript, source, created_at",
+        "INSERT INTO media_references (id, clone_id, kind, mime, data, transcript, source, meta) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, kind, mime, octet_length(data) AS bytes, transcript, source, meta, created_at",
     )
     .bind(Uuid::new_v4())
     .bind(c.id)
@@ -221,6 +300,8 @@ pub async fn add_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Js
     .bind(&b.mime)
     .bind(data)
     .bind(transcript)
+    .bind(source)
+    .bind(&meta)
     .fetch_one(&st.db)
     .await?;
     auth::audit(&st.db, Some(u.id), "media.reference.add", Some(meta.id.to_string()), json!({ "kind": meta.kind })).await;

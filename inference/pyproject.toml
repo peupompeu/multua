@@ -10,6 +10,10 @@ dependencies = [
   "numpy>=1.26",
   "pillow>=11",
   "soundfile>=0.12",
+  # Letra à mão: visão computacional clássica, roda em CPU.
+  "opencv-python-headless>=4.10",
+  "scikit-image>=0.24",
+  "scipy>=1.13",
 ]
 
 [project.optional-dependencies]
@@ -30,4 +34,4 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["multua_inference"]
+packages = ["multua_inference", "multua_inference.handwriting"]

@@ -11,6 +11,7 @@ pub enum Modality {
     Voice,
     Image,
     Video,
+    Handwriting,
 }
 
 impl Modality {
@@ -19,6 +20,7 @@ impl Modality {
             Modality::Voice => "voice",
             Modality::Image => "image",
             Modality::Video => "video",
+            Modality::Handwriting => "handwriting",
         }
     }
 
@@ -27,6 +29,7 @@ impl Modality {
             "voice" => Some(Self::Voice),
             "image" => Some(Self::Image),
             "video" => Some(Self::Video),
+            "handwriting" => Some(Self::Handwriting),
             _ => None,
         }
     }
@@ -57,6 +60,27 @@ pub fn check_policy(input: &PolicyInput) -> Result<(), Vec<String>> {
     if reasons.is_empty() { Ok(()) } else { Err(reasons) }
 }
 
+/// Texto que é só o nome da pessoa (ou "assinatura") não é escrito à mão: o clone de
+/// letra não reproduz assinaturas.
+pub fn looks_like_signature(prompt: &str, names: &[&str]) -> bool {
+    let norm = |s: &str| -> Vec<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(String::from)
+            .collect()
+    };
+    let words = norm(prompt);
+    if words.iter().any(|w| w == "assinatura" || w == "rubrica" || w == "signature") {
+        return true;
+    }
+    let name_words: Vec<String> = names.iter().flat_map(|n| norm(n)).filter(|w| w.len() > 1).collect();
+    !words.is_empty()
+        && words.len() <= 6
+        && words.iter().filter(|w| w.len() > 2).all(|w| name_words.contains(w))
+        && words.iter().any(|w| name_words.contains(w))
+}
+
 /// Cliente do serviço de inferência open source (inference/): Qwen3-TTS para voz,
 /// FLUX.2 klein 4B para imagem, MuseTalk para vídeo. Toda saída já volta marcada
 /// como sintética (metadado com o id do clone).
@@ -71,6 +95,14 @@ pub struct Reference {
     pub kind: String,
     pub data: Vec<u8>,
     pub transcript: Option<String>,
+    pub meta: serde_json::Value,
+}
+
+/// Resultado de uma geração: arquivo e, na letra à mão, o relatório.
+pub struct Output {
+    pub mime: String,
+    pub data: Vec<u8>,
+    pub report: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -117,11 +149,19 @@ impl Inference {
             Modality::Image if !has("face") => Some("envie uma foto do seu rosto"),
             Modality::Video if !has("voice") => Some("envie uma amostra da sua voz"),
             Modality::Video if !has("face") => Some("envie uma foto do seu rosto"),
+            Modality::Handwriting if !has("handwriting") => Some("envie a foto de uma página escrita por você, com o texto dela"),
             _ => None,
         }
     }
 
-    pub async fn generate(&self, modality: Modality, prompt: &str, clone_id: &str, refs: &[Reference]) -> anyhow::Result<(String, Vec<u8>)> {
+    pub async fn generate(
+        &self,
+        modality: Modality,
+        prompt: &str,
+        clone_id: &str,
+        refs: &[Reference],
+        options: &serde_json::Value,
+    ) -> anyhow::Result<Output> {
         use base64::Engine;
         let b64 = |d: &[u8]| base64::engine::general_purpose::STANDARD.encode(d);
         let voice = refs.iter().find(|r| r.kind == "voice");
@@ -146,6 +186,29 @@ impl Inference {
                     "face_b64": b64(&f.data), "clone_id": clone_id,
                 }))
             }
+            Modality::Handwriting => {
+                let samples: Vec<_> = refs
+                    .iter()
+                    .filter(|r| r.kind == "handwriting")
+                    .take(12)
+                    .map(|r| serde_json::json!({
+                        "image_b64": b64(&r.data),
+                        "transcript": r.transcript.clone().unwrap_or_default(),
+                        "kind": r.meta["sample_kind"].as_str().unwrap_or("corrido"),
+                    }))
+                    .collect();
+                let papers: Vec<_> = refs.iter().filter(|r| r.kind == "paper").take(6).map(|r| b64(&r.data)).collect();
+                let mut body = serde_json::json!({
+                    "samples": samples, "papers_b64": papers, "text": prompt, "clone_id": clone_id,
+                    "seed": (uuid::Uuid::new_v4().as_u128() % 1_000_000) as u64,
+                });
+                for k in ["finish", "page", "xh_mm"] {
+                    if !options[k].is_null() {
+                        body[k] = options[k].clone();
+                    }
+                }
+                ("/v1/handwriting", body)
+            }
         };
         let mut req = self.http.post(format!("{}{path}", self.base_url)).json(&body);
         if let Some(t) = &self.token {
@@ -157,9 +220,18 @@ impl Inference {
             let text = res.text().await.unwrap_or_default();
             anyhow::bail!("inferência respondeu {status}: {}", text.chars().take(300).collect::<String>());
         }
-        let out: Generated = res.json().await?;
-        let data = base64::engine::general_purpose::STANDARD.decode(out.data_b64)?;
-        Ok((out.mime, data))
+        let mut out: serde_json::Value = res.json().await?;
+        let g: Generated = serde_json::from_value(out.clone())?;
+        let data = base64::engine::general_purpose::STANDARD.decode(g.data_b64)?;
+        let comparison = out.get("comparison_b64").cloned();
+        let report = out.get_mut("report").map(|r| {
+            let mut r = r.take();
+            if let Some(c) = comparison {
+                r["comparison_b64"] = c;
+            }
+            r
+        });
+        Ok(Output { mime: g.mime, data, report })
     }
 
     async fn call(&self, path: &str, body: serde_json::Value) -> anyhow::Result<serde_json::Value> {
@@ -233,5 +305,20 @@ mod tests {
             prompt: "áudio dizendo bom dia",
         })
         .is_ok());
+    }
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::looks_like_signature;
+
+    #[test]
+    fn blocks_names_and_signature_requests() {
+        let names = ["Pedro Pompeu", "Pedro"];
+        assert!(looks_like_signature("Pedro Pompeu", &names));
+        assert!(looks_like_signature("pedro", &names));
+        assert!(looks_like_signature("minha assinatura", &names));
+        assert!(!looks_like_signature("Pedro, passa na padaria amanhã cedo?", &names));
+        assert!(!looks_like_signature("Bom dia a todos", &names));
     }
 }

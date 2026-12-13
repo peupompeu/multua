@@ -74,3 +74,50 @@ def test_face_match_keeps_only_the_person():
     }).json()["results"]
     assert [x["match"] for x in r] == [True, False, False]
     assert r[2]["faces"] == 0
+
+
+def test_handwriting_writes_with_the_persons_letter():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from hw_fixture import TEXT, sample_image
+
+    buf = io.BytesIO()
+    sample_image().save(buf, format="PNG")
+    r = client.post("/v1/handwriting", json={
+        "samples": [{"image_b64": base64.b64encode(buf.getvalue()).decode(), "transcript": TEXT}],
+        "text": "Amanhã cedo vou passar na padaria.",
+        "finish": "digitalizacao",
+        "clone_id": "c1",
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["mime"] == "image/png"
+    page = Image.open(io.BytesIO(base64.b64decode(body["data_b64"])))
+    assert page.info.get("multua:synthetic")
+    rep = body["report"]
+    assert "ã" in rep["improvised"] and "A" in rep["missing"]
+    assert rep["counts"]["a"] >= 10 and rep["warnings"] == []
+    assert body.get("comparison_b64")
+
+
+def test_handwriting_profile_reads_lines_words_and_letters():
+    import sys
+    from pathlib import Path
+
+    import numpy as np
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from hw_fixture import TEXT, sample_image
+
+    from multua_inference.handwriting import Sample, build_profile
+    from multua_inference.handwriting.extract import XH
+
+    prof = build_profile([Sample(sample_image(), TEXT)])
+    assert len(prof.words) == len(TEXT.split())
+    assert 4 <= prof.stats["slant"] <= 14  # a amostra foi inclinada em 10 graus
+    assert prof.stats["line_gap"] > 2
+    # Cada "o" recortado tem mais ou menos a altura-x de trabalho.
+    hs = [np.count_nonzero(g.mask.max(axis=1) > 0.3) for g in prof.glyphs["o"]]
+    assert XH * 0.7 <= float(np.median(hs)) <= XH * 1.4

@@ -105,6 +105,16 @@ pub const SOURCES: &[Source] = &[
         default_on: false,
         biometric: true,
     },
+    Source {
+        id: "handwriting",
+        group: "letra",
+        name: "Letra à mão",
+        detail: "Fotos de páginas que você escreveu, com o texto copiado; nunca assinaturas",
+        runs_on: "mac",
+        channel: None,
+        default_on: false,
+        biometric: true,
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static Source> {

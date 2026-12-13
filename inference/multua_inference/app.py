@@ -149,6 +149,58 @@ async def face_match(body: MatchIn) -> dict:
     return {"results": await run_in_threadpool(run)}
 
 
+class HandSample(BaseModel):
+    image_b64: str
+    # O que está escrito na foto, com as mesmas quebras de linha da página.
+    transcript: str = Field(min_length=1, max_length=4000)
+    kind: str = Field(default="corrido", pattern="^(corrido|isolado)$")
+
+
+class HandwritingIn(BaseModel):
+    samples: list[HandSample] = Field(min_length=1, max_length=12)
+    text: str = Field(min_length=1, max_length=8000)
+    finish: str = Field(default="limpo", pattern="^(limpo|papel|foto|digitalizacao)$")
+    page: str = Field(default="a4", pattern="^(a4|a5|carta)$")
+    dpi: int = Field(default=200, ge=100, le=300)
+    xh_mm: float | None = Field(default=None, ge=1.5, le=6)
+    papers_b64: list[str] = Field(default_factory=list, max_length=6)
+    seed: int = 0
+    clone_id: str | None = None
+
+
+@app.post("/v1/handwriting", dependencies=[Depends(auth)])
+async def handwriting(body: HandwritingIn) -> dict:
+    """Escreve um texto novo com a letra da pessoa. Uma página vira PNG; várias, um PDF."""
+    import io
+
+    from . import handwriting as hw
+
+    def run() -> dict:
+        samples = [hw.Sample(decode_image(s.image_b64), s.transcript, s.kind) for s in body.samples]
+        papers = [decode_image(p) for p in body.papers_b64]
+        try:
+            pages, report, comp = hw.generate(
+                samples, body.text, body.finish, body.page, body.dpi, body.xh_mm, papers, body.seed
+            )
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        if len(pages) == 1:
+            mime, data = "image/png", marking.mark_png(pages[0], body.clone_id)
+        else:
+            buf = io.BytesIO()
+            pages[0].save(
+                buf, "PDF", save_all=True, append_images=pages[1:], resolution=body.dpi,
+                title="Multua", subject=marking.label(body.clone_id), keywords=marking.TAG,
+            )
+            mime, data = "application/pdf", buf.getvalue()
+        out = {"mime": mime, "data_b64": b64(data), "report": report}
+        if comp is not None:
+            out["comparison_b64"] = b64(marking.mark_png(comp, body.clone_id))
+        return out
+
+    return await run_in_threadpool(run)
+
+
 def _mark_mp4(mp4: bytes, clone_id: str | None) -> bytes:
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
