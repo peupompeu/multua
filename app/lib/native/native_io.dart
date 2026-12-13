@@ -158,7 +158,8 @@ class VoiceRecorder {
         'o Multua não tem permissão para usar o microfone',
       );
     }
-    final dir = await getTemporaryDirectory();
+    // No macOS a pasta de cache do app pode não existir ainda.
+    final dir = await (await getTemporaryDirectory()).create(recursive: true);
     _path = '${dir.path}/multua-${DateTime.now().millisecondsSinceEpoch}.wav';
     try {
       await _rec.start(
@@ -272,7 +273,8 @@ class Speech {
 
   /// Toca um WAV e só volta quando termina.
   Future<bool> play(Uint8List wav) async {
-    final dir = await getTemporaryDirectory();
+    // No macOS a pasta de cache do app pode não existir ainda.
+    final dir = await (await getTemporaryDirectory()).create(recursive: true);
     final f = File(
       '${dir.path}/multua-fala-${DateTime.now().microsecondsSinceEpoch}.wav',
     );
