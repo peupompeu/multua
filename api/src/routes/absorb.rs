@@ -313,21 +313,104 @@ pub async fn voice(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): J
 }
 
 /// Semelhança simples entre o texto esperado e o transcrito (palavras em comum).
+/// Ignora acentos e caixa, e lê algarismos por extenso: o Whisper escreve "9, 8, 7"
+/// onde a frase diz "nove, oito, sete".
 fn similarity(expected: &str, got: &str) -> f32 {
-    let norm = |s: &str| -> Vec<String> {
-        s.to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(String::from)
-            .collect()
-    };
-    let e = norm(expected);
-    let g = norm(got);
+    let e = spoken_words(expected);
+    let g = spoken_words(got);
     if e.is_empty() {
         return 0.0;
     }
     let hits = e.iter().filter(|w| g.contains(w)).count();
     hits as f32 / e.len() as f32
+}
+
+fn spoken_words(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for w in s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
+        if w.chars().all(|c| c.is_ascii_digit()) {
+            match w.parse::<u32>() {
+                Ok(n) if w.len() <= 3 && !(w.len() > 1 && w.starts_with('0')) => out.extend(number_words(n)),
+                // Quatro dígitos ou mais (telefone, código) são lidos dígito a dígito.
+                _ => {
+                    for d in w.chars() {
+                        out.extend(number_words(d.to_digit(10).unwrap_or(0)));
+                    }
+                }
+            }
+        } else {
+            out.push(strip_accents(w));
+        }
+    }
+    out
+}
+
+fn strip_accents(w: &str) -> String {
+    w.chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'ê' | 'è' => 'e',
+            'í' | 'ì' | 'î' => 'i',
+            'ó' | 'ô' | 'õ' | 'ò' => 'o',
+            'ú' | 'ü' | 'ù' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
+/// Número por extenso em português, palavra a palavra e sem acento (até 999.999).
+fn number_words(n: u32) -> Vec<String> {
+    const UNITS: [&str; 20] = [
+        "zero", "um", "dois", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze",
+        "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove",
+    ];
+    const TENS: [&str; 10] = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
+    const HUNDREDS: [&str; 10] =
+        ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
+    fn below_1000(n: u32, out: &mut Vec<String>) {
+        if n == 100 {
+            out.push("cem".into());
+            return;
+        }
+        let (h, r) = (n / 100, n % 100);
+        if h > 0 {
+            out.push(HUNDREDS[h as usize].into());
+            if r > 0 {
+                out.push("e".into());
+            }
+        }
+        if r == 0 {
+            return;
+        }
+        if r < 20 {
+            out.push(UNITS[r as usize].into());
+        } else {
+            out.push(TENS[(r / 10) as usize].into());
+            if r % 10 > 0 {
+                out.push("e".into());
+                out.push(UNITS[(r % 10) as usize].into());
+            }
+        }
+    }
+    if n == 0 {
+        return vec!["zero".into()];
+    }
+    let mut out = Vec::new();
+    let (th, rest) = (n / 1000, n % 1000);
+    if th > 0 {
+        if th > 1 {
+            below_1000(th, &mut out);
+        }
+        out.push("mil".into());
+        if rest > 0 && (rest < 100 || rest % 100 == 0) {
+            out.push("e".into());
+        }
+    }
+    if rest > 0 {
+        below_1000(rest, &mut out);
+    }
+    out
 }
 
 // Rosto --------------------------------------------------------------------
@@ -509,5 +592,15 @@ mod tests {
         assert!(similarity(e, "oi tudo bem sou eu falando do meu jeito de sempre") > 0.95);
         assert!(similarity(e, "oi tudo bem sou eu falando do jeito de sempre") > 0.8);
         assert!(similarity(e, "pizza de calabresa") < 0.2);
+    }
+
+    #[test]
+    fn similarity_reads_digits_as_words() {
+        let e = "O número é nove, oito, sete, seis, cinco, quatro, três, dois e um.";
+        assert!(similarity(e, "O número é 9, 8, 7, 6, 5, 4, 3, 2 e 1.") > 0.95);
+        assert!(similarity(e, "o numero e 987654321") > 0.95);
+        assert!(similarity(e, "O número é 98765-4321") > 0.95);
+        assert_eq!(number_words(1234).join(" "), "mil duzentos e trinta e quatro");
+        assert_eq!(number_words(100).join(" "), "cem");
     }
 }
