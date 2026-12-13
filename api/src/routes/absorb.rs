@@ -313,12 +313,18 @@ pub async fn voice(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): J
 }
 
 /// Semelhança simples entre o texto esperado e o transcrito (palavras em comum).
+/// O Whisper escreve números em algarismos; as frases, por extenso.
+fn spelled(w: &str) -> Option<&'static str> {
+    const N: [&str; 11] = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez"];
+    w.parse::<usize>().ok().and_then(|n| N.get(n).copied())
+}
+
 fn similarity(expected: &str, got: &str) -> f32 {
     let norm = |s: &str| -> Vec<String> {
         s.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
             .filter(|w| !w.is_empty())
-            .map(String::from)
+            .map(|w| spelled(w).unwrap_or(w).to_string())
             .collect()
     };
     let e = norm(expected);
@@ -509,5 +515,11 @@ mod tests {
         assert!(similarity(e, "oi tudo bem sou eu falando do meu jeito de sempre") > 0.95);
         assert!(similarity(e, "oi tudo bem sou eu falando do jeito de sempre") > 0.8);
         assert!(similarity(e, "pizza de calabresa") < 0.2);
+    }
+
+    #[test]
+    fn similarity_reads_digits_as_words() {
+        let e = "O número é nove, oito, sete, seis, cinco, quatro, três, dois e um.";
+        assert!(similarity(e, "O número é 9, 8, 7, 6, 5, 4, 3, 2 e 1.") > 0.95);
     }
 }
