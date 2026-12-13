@@ -212,46 +212,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
         if (Where.current == RunWhere.mac) ...[
-          const SizedBox(height: 28),
-          Reveal(
-            index: 1,
-            child: ResponsiveGrid(
-              min: 300,
-              gap: 16,
-              children: [
-                _ModeCard(
-                  selected: !local.enabled,
-                  icon: Icons.cloud_outlined,
-                  title: 'Nuvem do Multua',
-                  detail: cloudLlm == null
-                      ? 'Qwen4 na nossa GPU'
-                      : 'Modelo: $cloudLlm',
-                  onTap: () => setState(() => local.enabled = false),
-                ),
-                _ModeCard(
-                  selected: local.enabled,
-                  icon: Icons.laptop_mac,
-                  title: 'Neste Mac',
-                  detail: local.embedded
-                      ? runtimeSummary(local.runtime)
-                      : found
-                      ? plural(
-                          _models!.length,
-                          'modelo encontrado',
-                          'modelos encontrados',
-                        )
-                      : 'Servidor próprio não encontrado',
-                  onTap: local.embedded
-                      ? (local.runtime.phase == RuntimePhase.unsupported
-                            ? null
-                            : () => setState(() => local.enabled = true))
-                      : found && _models!.isNotEmpty
-                      ? () => setState(() => local.enabled = true)
-                      : null,
-                ),
-              ],
+          // Com o seletor "Onde roda", rodar neste Mac já é tudo local: os
+          // cartões de modelo de texto (nuvem × Mac) só confundiriam.
+          if (!Where.canChoose) ...[
+            const SizedBox(height: 28),
+            Reveal(
+              index: 1,
+              child: ResponsiveGrid(
+                min: 300,
+                gap: 16,
+                children: [
+                  _ModeCard(
+                    selected: !local.enabled,
+                    icon: Icons.cloud_outlined,
+                    title: 'Nuvem do Multua',
+                    detail: cloudLlm == null
+                        ? 'Qwen4 na nossa GPU'
+                        : 'Modelo: $cloudLlm',
+                    onTap: () => setState(() => local.enabled = false),
+                  ),
+                  _ModeCard(
+                    selected: local.enabled,
+                    icon: Icons.laptop_mac,
+                    title: 'Neste Mac',
+                    detail: local.embedded
+                        ? runtimeSummary(local.runtime)
+                        : found
+                        ? plural(
+                            _models!.length,
+                            'modelo encontrado',
+                            'modelos encontrados',
+                          )
+                        : 'Servidor próprio não encontrado',
+                    onTap: local.embedded
+                        ? (local.runtime.phase == RuntimePhase.unsupported
+                              ? null
+                              : () => setState(() => local.enabled = true))
+                        : found && _models!.isNotEmpty
+                        ? () => setState(() => local.enabled = true)
+                        : null,
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 16),
           Reveal(
             index: 2,

@@ -108,6 +108,8 @@ class _RootState extends State<Root> {
       // Libera a memória do modelo de texto local.
       await _local.runtime.stop();
     } else {
+      // Neste Mac é tudo local, inclusive o modelo de texto.
+      _local.enabled = true;
       _local.boot();
     }
     setState(() {
