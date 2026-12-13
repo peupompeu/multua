@@ -9,12 +9,21 @@ void main() {
   final body = List<int>.generate(300000, (i) => i % 251);
   final hash = sha256.convert(body).toString();
   final ranges = <String?>[];
+  var limitFirst = false;
 
   setUp(() async {
     ranges.clear();
     server = await HttpServer.bind('127.0.0.1', 0);
     server.listen((req) async {
       final range = req.headers.value('range');
+      if (limitFirst) {
+        limitFirst = false;
+        req.response
+          ..statusCode = 429
+          ..headers.set('retry-after', '1');
+        await req.response.close();
+        return;
+      }
       ranges.add(range);
       var start = 0;
       if (range != null) {
@@ -46,5 +55,13 @@ void main() {
       throwsA(contains('não confere')),
     );
     expect(await f.exists(), isFalse);
+  });
+
+  test('espera e repete quando o servidor limita (429)', () async {
+    final dir = await Directory.systemTemp.createTemp('rt');
+    final f = File('${dir.path}/m.part');
+    limitFirst = true;
+    await LocalRuntime().download(uri(), f, body.length, hash);
+    expect(await f.readAsBytes(), body);
   });
 }

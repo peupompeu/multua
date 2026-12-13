@@ -181,21 +181,7 @@ class LocalRuntime extends LocalRuntimeBase {
     await f.parent.create(recursive: true);
 
     _set(RuntimePhase.downloadingModel, progress: 0);
-    final res = await _http.get(
-      Uri.parse('https://huggingface.co/api/models/${m.repo}/tree/main'),
-    );
-    if (res.statusCode != 200) {
-      throw 'não consegui consultar o modelo no Hugging Face (${res.statusCode})';
-    }
-    final entry = (jsonDecode(res.body) as List)
-        .cast<Map<String, dynamic>>()
-        .firstWhere(
-          (e) => e['path'] == m.file,
-          orElse: () => throw '${m.file} não está mais em ${m.repo}',
-        );
-    final lfs = entry['lfs'] as Map<String, dynamic>?;
-    final sha = (lfs?['oid'] ?? lfs?['sha256']) as String?;
-    final size = ((lfs?['size'] ?? entry['size']) as num).toInt();
+    final (size, sha) = await _hfInfo(m, File('${f.path}.meta'));
     final part = File('${f.path}.part');
     await _download(
       Uri.parse('https://huggingface.co/${m.repo}/resolve/main/${m.file}'),
@@ -206,6 +192,82 @@ class LocalRuntime extends LocalRuntimeBase {
     await part.rename(f.path);
     await ok.writeAsString(sha ?? 'sem hash');
     return f;
+  }
+
+  /// Tamanho e SHA-256 do arquivo no Hugging Face. Primeiro pelos cabeçalhos do
+  /// próprio link de download (x-linked-size e x-linked-etag, sem passar pela API,
+  /// que limita pedidos anônimos); se faltar, pela API. O resultado fica guardado
+  /// ao lado do arquivo para as próximas tentativas.
+  Future<(int, String?)> _hfInfo(GgufModel m, File cache) async {
+    if (await cache.exists()) {
+      try {
+        final j = jsonDecode(await cache.readAsString()) as Map;
+        return ((j['size'] as num).toInt(), j['sha256'] as String?);
+      } catch (_) {}
+    }
+    (int, String?)? info;
+    final head = await _withRetry(() async {
+      final req =
+          http.Request(
+              'HEAD',
+              Uri.parse(
+                'https://huggingface.co/${m.repo}/resolve/main/${m.file}',
+              ),
+            )
+            ..followRedirects = false
+            ..headers['User-Agent'] = 'multua-app';
+      return http.Response.fromStream(await _http.send(req));
+    });
+    final linkedSize = int.tryParse(head.headers['x-linked-size'] ?? '');
+    final linkedEtag = head.headers['x-linked-etag']?.replaceAll('"', '');
+    if (linkedSize != null &&
+        linkedEtag != null &&
+        RegExp(r'^[0-9a-f]{64}$').hasMatch(linkedEtag)) {
+      info = (linkedSize, linkedEtag);
+    } else {
+      final res = await _withRetry(
+        () => _http.get(
+          Uri.parse('https://huggingface.co/api/models/${m.repo}/tree/main'),
+          headers: {'User-Agent': 'multua-app'},
+        ),
+      );
+      if (res.statusCode != 200) {
+        throw 'não consegui consultar o modelo no Hugging Face (${res.statusCode})';
+      }
+      final entry = (jsonDecode(res.body) as List)
+          .cast<Map<String, dynamic>>()
+          .firstWhere(
+            (e) => e['path'] == m.file,
+            orElse: () => throw '${m.file} não está mais em ${m.repo}',
+          );
+      final lfs = entry['lfs'] as Map<String, dynamic>?;
+      info = (
+        ((lfs?['size'] ?? entry['size']) as num).toInt(),
+        (lfs?['oid'] ?? lfs?['sha256']) as String?,
+      );
+    }
+    await cache.writeAsString(jsonEncode({'size': info.$1, 'sha256': info.$2}));
+    return info;
+  }
+
+  /// Repete pedidos recusados por limite (429) ou instabilidade (5xx), esperando
+  /// o que o servidor pedir em Retry-After (até 1 minuto) ou cada vez mais.
+  Future<http.Response> _withRetry(
+    Future<http.Response> Function() send,
+  ) async {
+    for (var i = 0; ; i++) {
+      final res = await send();
+      final retry = res.statusCode == 429 || res.statusCode >= 500;
+      if (!retry || i >= 5) return res;
+      final after = int.tryParse(res.headers['retry-after'] ?? '');
+      final wait = Duration(seconds: (after ?? (5 << i)).clamp(1, 60));
+      error =
+          'O Hugging Face pediu para esperar; tento de novo em ${wait.inSeconds} s.';
+      notifyListeners();
+      await Future<void>.delayed(wait);
+      if (_cancel) throw _Paused();
+      error = null;
+    }
   }
 
   // Download com retomada e SHA-256 -----------------------------------------
@@ -225,7 +287,21 @@ class LocalRuntime extends LocalRuntimeBase {
     if (have < size) {
       final req = http.Request('GET', uri);
       if (have > 0) req.headers['Range'] = 'bytes=$have-';
-      final res = await _http.send(req);
+      var res = await _http.send(req);
+      for (
+        var i = 0;
+        (res.statusCode == 429 || res.statusCode >= 500) && i < 5;
+        i++
+      ) {
+        await res.stream.drain<void>();
+        final after = int.tryParse(res.headers['retry-after'] ?? '');
+        await Future<void>.delayed(
+          Duration(seconds: (after ?? (5 << i)).clamp(1, 60)),
+        );
+        if (_cancel) throw _Paused();
+        final again = http.Request('GET', uri)..headers.addAll(req.headers);
+        res = await _http.send(again);
+      }
       if (res.statusCode == 200 && have > 0) {
         // O servidor ignorou o Range: recomeça do zero.
         have = 0;

@@ -384,6 +384,7 @@ class _EmbeddedPanel extends StatelessWidget {
       RuntimePhase.unsupported || RuntimePhase.failed => rt.error ?? '',
       RuntimePhase.paused =>
         'O que já baixou fica guardado; continua de onde parou.',
+      _ when rt.busy && rt.error != null => rt.error!,
       _ when downloading && rt.progress == null =>
         'Conferindo a assinatura (SHA-256) do arquivo.',
       _ when downloading =>
