@@ -24,6 +24,12 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O Multua ouve sua voz nas ligações com o clone e nas gravações de treino.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>O Multua transcreve o que você fala na conversa de apresentação.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>O Multua lê fotos que você escolher para aprender com elas.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
