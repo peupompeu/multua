@@ -1,7 +1,12 @@
 import AVFoundation
+import Speech
+#if os(iOS)
+// Este arquivo também entra no app do iPhone (ios/Runner): as pontes de fala e
+// da ligação são as mesmas; só a janela é do Mac.
+import Flutter
+#else
 import Cocoa
 import FlutterMacOS
-import Speech
 
 class MainFlutterWindow: NSWindow {
   private var speech: SpeechBridge?
@@ -20,6 +25,20 @@ class MainFlutterWindow: NSWindow {
     super.awakeFromNib()
   }
 }
+#endif
+
+#if os(iOS)
+/// No iPhone o áudio passa pela sessão do sistema. A ligação usa o modo de voz
+/// (cancelamento de eco do aparelho) e sai no alto-falante, não no fone de ouvido.
+func useAudioSession(voiceChat: Bool) throws {
+  let s = AVAudioSession.sharedInstance()
+  try s.setCategory(.playAndRecord, mode: voiceChat ? .voiceChat : .default,
+                    options: [.defaultToSpeaker, .allowBluetooth])
+  try s.setActive(true)
+}
+#else
+func useAudioSession(voiceChat _: Bool) throws {}
+#endif
 
 /// Voz do Multua na conversa de apresentação: fala com o sintetizador do macOS
 /// (voz pt-BR, de preferência a Luciana melhorada) e ouve com o reconhecimento de
@@ -114,6 +133,7 @@ final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDel
   }
 
   private func speak(_ text: String, rate: Double?, result: @escaping FlutterResult) {
+    try? useAudioSession(voiceChat: false)
     speakDone?(false)
     speakDone = result
     let u = AVSpeechUtterance(string: text)
@@ -137,6 +157,7 @@ final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDel
     playDone?(false)
     playDone = nil
     do {
+      try useAudioSession(voiceChat: false)
       let p = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
       p.delegate = self
       player = p
@@ -159,6 +180,7 @@ final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDel
 
   private func listen() throws {
     _ = stopListening()
+    try useAudioSession(voiceChat: false)
     guard let rec = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR")), rec.isAvailable else {
       throw NSError(domain: "multua", code: 1, userInfo: [
         NSLocalizedDescriptionKey: "o reconhecimento de fala em português não está disponível neste Mac",
@@ -349,6 +371,7 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
   }
 
   private func startEngine(voiceProcessing: Bool) throws {
+    try useAudioSession(voiceChat: voiceProcessing)
     let input = engine.inputNode
     if !attached {
       engine.attach(player)

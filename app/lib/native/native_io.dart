@@ -251,7 +251,7 @@ Future<List<PhotoThumb>> photoBatch(int page, {int size = 32}) async {
 class Speech {
   static const _m = MethodChannel('multua/speech');
   static const _e = EventChannel('multua/speech/events');
-  static bool get available => Platform.isMacOS;
+  static bool get available => Platform.isMacOS || Platform.isIOS;
 
   Stream<SpeechEvent>? _events;
   Stream<SpeechEvent> get events =>
@@ -311,7 +311,7 @@ class Speech {
 class LiveAudio {
   static const _m = MethodChannel('multua/live');
   static const _e = EventChannel('multua/live/events');
-  static bool get available => Platform.isMacOS;
+  static bool get available => Platform.isMacOS || Platform.isIOS;
 
   Stream<SpeechEvent>? _events;
   Stream<SpeechEvent> get events =>
