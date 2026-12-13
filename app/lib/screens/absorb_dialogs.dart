@@ -96,24 +96,34 @@ class ReadingDialog extends StatefulWidget {
 
 class _ReadingDialogState extends State<ReadingDialog> {
   final _rec = VoiceRecorder();
-  late final Set<String> _done = {
-    for (final p in widget.phrases)
-      if (p.done) p.id,
-  };
-  late int _i = _firstPending();
+  final _speech = Speech();
+
+  /// Frases ainda por gravar, na ordem; pular manda a atual para o fim.
+  late final List<int> _queue = [
+    for (var i = 0; i < widget.phrases.length; i++)
+      if (!widget.phrases[i].done) i,
+  ];
+  late int _doneCount = widget.phrases.length - _queue.length;
   bool _recording = false, _sending = false;
+  bool? _native; // reconhecimento de fala do Mac; null = ainda não perguntado
   String? _note;
   double _level = 0;
+  int _said = 0; // palavras da frase já reconhecidas
+  bool _spoke = false;
+  DateTime _lastSound = DateTime.now();
   StreamSubscription<double>? _levels;
+  StreamSubscription<SpeechEvent>? _events;
+  Timer? _watch;
 
-  int _firstPending() {
-    final i = widget.phrases.indexWhere((p) => !p.done);
-    return i < 0 ? 0 : i;
-  }
+  ReadingPhrase get _phrase =>
+      widget.phrases[_queue.isEmpty ? 0 : _queue.first];
 
   @override
   void dispose() {
+    _watch?.cancel();
     _levels?.cancel();
+    _events?.cancel();
+    if (_recording && _native == true) _speech.stopListening();
     _rec.dispose();
     super.dispose();
   }
@@ -122,10 +132,23 @@ class _ReadingDialogState extends State<ReadingDialog> {
     if (_recording) return _stop();
     setState(() => _note = 'Ligando o microfone…');
     try {
-      await _rec.start();
-      _levels = _rec.levels().listen((l) {
-        if (mounted) setState(() => _level = l);
-      });
+      _native ??= Speech.available && await _speech.authorize();
+      if (_native!) {
+        _events ??= _speech.events.listen(_onSpeech);
+        await _speech.listen();
+      } else {
+        await _rec.start();
+        _levels = _rec.levels().listen((l) {
+          if (mounted) setState(() => _level = l);
+        });
+      }
+      _said = 0;
+      _spoke = false;
+      _lastSound = DateTime.now();
+      _watch = Timer.periodic(
+        const Duration(milliseconds: 200),
+        (_) => _tick(),
+      );
       setState(() {
         _recording = true;
         _note = null;
@@ -137,57 +160,109 @@ class _ReadingDialogState extends State<ReadingDialog> {
     }
   }
 
+  void _onSpeech(SpeechEvent e) {
+    if (!_recording) return;
+    switch (e) {
+      case SpeechPartial(:final text):
+        final n = spokenWords(_phrase.text, text);
+        _spoke = true;
+        _lastSound = DateTime.now();
+        if (n != _said) setState(() => _said = n);
+      case SpeechLevel(:final value):
+        setState(() => _level = value);
+        if (value > 0.5) {
+          _spoke = true;
+          _lastSound = DateTime.now();
+        }
+      case SpeechError():
+        break;
+    }
+  }
+
+  /// Fim automático: leu a frase até a última palavra e parou, ou ficou em
+  /// silêncio depois de falar.
+  void _tick() {
+    if (!_recording || !_spoke) return;
+    final quiet = DateTime.now().difference(_lastSound);
+    final all = _said >= phraseWords(_phrase.text).length;
+    if ((all && quiet > const Duration(milliseconds: 800)) ||
+        quiet > const Duration(milliseconds: 2500)) {
+      _stop(auto: true);
+    }
+  }
+
+  /// Desliga o microfone e devolve o áudio (ou nada).
+  Future<Uint8List?> _mic() async {
+    _watch?.cancel();
+    _watch = null;
+    await _levels?.cancel();
+    _levels = null;
+    _recording = false;
+    return _native == true
+        ? (await _speech.stopListening()).audio
+        : await _rec.stop();
+  }
+
   /// Fechar no meio da gravação desliga o microfone e descarta a frase.
   Future<void> _close() async {
-    if (_recording) {
-      await _levels?.cancel();
-      _levels = null;
-      await _rec.stop();
-      _recording = false;
-    }
+    if (_recording) await _mic();
     if (mounted) Navigator.pop(context);
   }
 
-  Future<void> _stop() async {
-    await _levels?.cancel();
-    final audio = await _rec.stop();
+  void _skip() => setState(() {
+    if (_queue.length > 1) _queue.add(_queue.removeAt(0));
+    _note = null;
+    _said = 0;
+  });
+
+  Future<void> _stop({bool auto = false}) async {
+    if (!_recording) return;
+    final audio = await _mic();
+    if (!mounted) return;
     setState(() {
-      _recording = false;
       _level = 0;
       _sending = audio != null;
     });
     if (audio == null) return;
-    final phrase = widget.phrases[_i];
+    final phrase = _phrase;
+    var next = false;
     try {
       final r = await widget.api.uploadVoice(
         'voice_reading',
         audio,
         phraseId: phrase.id,
       );
+      if (!mounted) return;
       if (r['kept'] == true) {
-        _done.add(phrase.id);
-        final next = widget.phrases.indexWhere((p) => !_done.contains(p.id));
         setState(() {
+          _queue.remove(widget.phrases.indexOf(phrase));
+          _doneCount++;
+          _said = 0;
           _note = 'Boa. Ficou guardada.';
-          if (next >= 0) _i = next;
         });
+        // Mãos livres: com o reconhecimento do Mac, já ouve a próxima.
+        next = auto && _native == true && _queue.isNotEmpty;
       } else {
         setState(
           () => _note = r['reason'] as String? ?? 'Não deu, tente de novo.',
         );
       }
     } on ApiException catch (e) {
-      setState(() => _note = e.message);
+      if (mounted) setState(() => _note = e.message);
     } finally {
       if (mounted) setState(() => _sending = false);
+    }
+    if (next && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (mounted && !_recording) await _toggle();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final total = widget.phrases.length;
-    final finished = _done.length >= total;
-    final phrase = widget.phrases[_i];
+    final finished = _queue.isEmpty;
+    final phrase = _phrase;
     return Dialog(
       backgroundColor: MultuaColors.black,
       shape: RoundedRectangleBorder(
@@ -204,7 +279,7 @@ class _ReadingDialogState extends State<ReadingDialog> {
             children: [
               Row(
                 children: [
-                  Eyebrow('Leitura guiada · ${_done.length} de $total'),
+                  Eyebrow('Leitura guiada · $_doneCount de $total'),
                   const Spacer(),
                   IconButton(
                     tooltip: 'Fechar',
@@ -214,21 +289,22 @@ class _ReadingDialogState extends State<ReadingDialog> {
                 ],
               ),
               const SizedBox(height: 10),
-              _Progress(done: _done.length, total: total),
+              _Progress(done: _doneCount, total: total),
               const SizedBox(height: 28),
               AnimatedSwitcher(
                 duration: Motion.base,
-                child: Text(
-                  finished
-                      ? 'Pronto. Sua voz já tem referência suficiente.'
-                      : '“${phrase.text}”',
-                  key: ValueKey(finished ? 'fim' : phrase.id),
-                  style: const TextStyle(
-                    fontSize: 24,
-                    height: 1.35,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+                child: finished
+                    ? const Text(
+                        'Pronto. Sua voz já tem referência suficiente.',
+                        key: ValueKey('fim'),
+                        style: _phraseStyle,
+                      )
+                    : _PhraseText(
+                        key: ValueKey(phrase.id),
+                        text: phrase.text,
+                        said: _said,
+                        live: _recording && _native == true,
+                      ),
               ),
               const SizedBox(height: 10),
               Text(
@@ -299,23 +375,22 @@ class _ReadingDialogState extends State<ReadingDialog> {
               Text(
                 _note ??
                     (_recording
-                        ? 'Gravando. Toque para parar.'
+                        ? (_native == true
+                              ? 'Ouvindo. Quando terminar a frase, eu sigo sozinho.'
+                              : 'Gravando. Toque para parar.')
                         : _sending
                         ? 'Conferindo…'
                         : 'Toque para gravar'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: MultuaColors.muted, fontSize: 13),
               ),
-              if (!finished && !_recording) ...[
+              if (!finished) ...[
                 const SizedBox(height: 8),
                 Center(
                   child: TextButton(
-                    onPressed: _sending
+                    onPressed: _sending || _recording || _queue.length < 2
                         ? null
-                        : () => setState(() {
-                            _i = (_i + 1) % total;
-                            _note = null;
-                          }),
+                        : _skip,
                     child: const Text('Pular esta frase'),
                   ),
                 ),
@@ -326,6 +401,125 @@ class _ReadingDialogState extends State<ReadingDialog> {
       ),
     );
   }
+}
+
+const _phraseStyle = TextStyle(
+  fontSize: 24,
+  height: 1.35,
+  fontWeight: FontWeight.w500,
+);
+
+/// A frase com as palavras já ditas em branco e o resto em cinza.
+class _PhraseText extends StatelessWidget {
+  const _PhraseText({
+    super.key,
+    required this.text,
+    required this.said,
+    required this.live,
+  });
+  final String text;
+  final int said;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = text
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    var k = 0; // conta só as palavras que valem no alinhamento
+    return Wrap(
+      spacing: 7,
+      children: [
+        for (var i = 0; i < words.length; i++)
+          () {
+            final counts = _norm(words[i]).isNotEmpty;
+            final lit = !live || (counts ? k++ < said : k <= said);
+            final w =
+                (i == 0 ? '“' : '') +
+                words[i] +
+                (i == words.length - 1 ? '”' : '');
+            return AnimatedDefaultTextStyle(
+              duration: Motion.quick,
+              style: _phraseStyle.copyWith(
+                color: lit ? MultuaColors.white : MultuaColors.muted,
+              ),
+              child: Text(w),
+            );
+          }(),
+      ],
+    );
+  }
+}
+
+const _accents = {
+  'á': 'a',
+  'à': 'a',
+  'â': 'a',
+  'ã': 'a',
+  'ä': 'a',
+  'é': 'e',
+  'ê': 'e',
+  'è': 'e',
+  'í': 'i',
+  'ì': 'i',
+  'î': 'i',
+  'ó': 'o',
+  'ô': 'o',
+  'õ': 'o',
+  'ò': 'o',
+  'ú': 'u',
+  'ù': 'u',
+  'û': 'u',
+  'ü': 'u',
+  'ç': 'c',
+};
+
+String _norm(String w) => w
+    .toLowerCase()
+    .split('')
+    .map((c) => _accents[c] ?? c)
+    .join()
+    .replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// Palavras da frase, já normalizadas (minúsculas, sem acento e pontuação).
+List<String> phraseWords(String text) => text
+    .split(RegExp(r'\s+'))
+    .map(_norm)
+    .map((w) => _numbers[w] ?? w)
+    .where((w) => w.isNotEmpty)
+    .toList();
+
+// O reconhecimento do Mac escreve números em algarismos; as frases, por extenso.
+const _numbers = {
+  '0': 'zero',
+  '1': 'um',
+  '2': 'dois',
+  '3': 'tres',
+  '4': 'quatro',
+  '5': 'cinco',
+  '6': 'seis',
+  '7': 'sete',
+  '8': 'oito',
+  '9': 'nove',
+  '10': 'dez',
+};
+
+/// Quantas palavras da frase o reconhecimento já cobriu, da esquerda para a
+/// direita. Guloso: cada palavra ouvida procura par nas próximas 3 da frase,
+/// o que tolera uma palavra engolida ou mal reconhecida.
+int spokenWords(String phrase, String heard) {
+  final target = phraseWords(phrase);
+  var pos = 0;
+  for (final w in phraseWords(heard)) {
+    for (var j = pos; j < target.length && j < pos + 3; j++) {
+      if (target[j] == w) {
+        pos = j + 1;
+        break;
+      }
+    }
+  }
+  return pos;
 }
 
 class _Progress extends StatelessWidget {
