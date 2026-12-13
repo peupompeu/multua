@@ -9,12 +9,22 @@ import '../models.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../widgets/ui.dart';
+import 'handwriting_dialogs.dart';
 
 const _modalities = [
   ('voice', 'Voz', 'Diga algo com a sua voz', Icons.graphic_eq),
   ('image', 'Imagem', 'Uma foto sua em outra cena', Icons.crop_original),
   ('video', 'Vídeo', 'Você falando um texto', Icons.videocam_outlined),
+  ('handwriting', 'Letra', 'Um texto na sua letra', Icons.draw_outlined),
 ];
+
+const _finishes = [
+  ('limpo', 'Limpo'),
+  ('papel', 'No papel'),
+  ('foto', 'Foto da folha'),
+  ('digitalizacao', 'Digitalizado'),
+];
+const _pages = [('a4', 'A4'), ('a5', 'A5'), ('carta', 'Carta')];
 
 /// Estúdio: referências (voz e rosto), pedidos de geração e a galeria do que saiu.
 class StudioScreen extends StatefulWidget {
@@ -35,6 +45,8 @@ class StudioScreen extends StatefulWidget {
 class _StudioScreenState extends State<StudioScreen> {
   final _prompt = TextEditingController();
   String _modality = 'voice';
+  String _finish = 'limpo';
+  String _page = 'a4';
   List<MediaReference> _refs = [];
   List<MediaJob> _jobs = [];
   final Map<String, Uint8List> _files = {};
@@ -65,7 +77,10 @@ class _StudioScreenState extends State<StudioScreen> {
       _jobs = r[1] as List<MediaJob>;
     });
     for (final j in _jobs.where(
-      (j) => j.status == 'done' && j.modality == 'image',
+      (j) =>
+          j.status == 'done' &&
+          (j.modality == 'image' ||
+              (j.modality == 'handwriting' && j.mime == 'image/png')),
     )) {
       if (!_files.containsKey(j.id)) {
         widget.api.mediaFile(j.id).then((b) {
@@ -119,7 +134,13 @@ class _StudioScreenState extends State<StudioScreen> {
   Future<void> _generate() async {
     if (_prompt.text.trim().isEmpty) return;
     try {
-      await widget.api.generateMedia(_modality, _prompt.text.trim());
+      await widget.api.generateMedia(
+        _modality,
+        _prompt.text.trim(),
+        options: _modality == 'handwriting'
+            ? {'finish': _finish, 'page': _page}
+            : null,
+      );
       _prompt.clear();
       await _load();
     } on ApiException catch (e) {
@@ -132,11 +153,12 @@ class _StudioScreenState extends State<StudioScreen> {
     final verified = widget.user.identityStatus == 'verified';
     final voices = _refs.where((r) => r.kind == 'voice').length;
     final faces = _refs.where((r) => r.kind == 'face').length;
+    final handwritingPages = _refs.where((r) => r.kind == 'handwriting').length;
     return PageBody(
       children: [
         PageHeader(
           eyebrow: 'Estúdio',
-          title: 'Sua voz e seu rosto',
+          title: 'Sua voz, seu rosto, sua letra',
           lead: 'Modelos abertos rodando na nossa infraestrutura. Tudo sai marcado como conteúdo sintético e só você pode pedir.',
           trailing: verified
               ? const Pill('identidade verificada', solid: true)
@@ -256,11 +278,47 @@ class _StudioScreenState extends State<StudioScreen> {
                   minLines: 2,
                   maxLines: 5,
                   decoration: InputDecoration(
-                    hintText: _modality == 'image'
-                        ? 'Ex.: eu num café em Lisboa, luz de fim de tarde'
-                        : 'Ex.: Oi, aqui é o clone. Já te respondo direito!',
+                    hintText: switch (_modality) {
+                      'image' =>
+                        'Ex.: eu num café em Lisboa, luz de fim de tarde',
+                      'handwriting' => 'O texto exato a escrever. Ele não é corrigido: erros saem como estão.',
+                      _ => 'Ex.: Oi, aqui é o clone. Já te respondo direito!',
+                    },
                   ),
                 ),
+                if (_modality == 'handwriting') ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final (id, label) in _finishes)
+                        _Chip(
+                          label: label,
+                          selected: _finish == id,
+                          onTap: () => setState(() => _finish = id),
+                        ),
+                      const SizedBox(width: 12),
+                      for (final (id, label) in _pages)
+                        _Chip(
+                          label: label,
+                          selected: _page == id,
+                          onTap: () => setState(() => _page = id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    handwritingPages == 0
+                        ? 'Antes, adicione uma página escrita por você em Aprender, Letra.'
+                        : 'Usa ${plural(handwritingPages, 'página sua', 'páginas suas')}. Assinaturas não são geradas.',
+                    style: const TextStyle(
+                      color: MultuaColors.dim,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.centerRight,
@@ -292,6 +350,17 @@ class _StudioScreenState extends State<StudioScreen> {
                           job: _jobs[i],
                           image: _files[_jobs[i].id],
                           first: i == 0,
+                          onTap:
+                              _jobs[i].modality == 'handwriting' &&
+                                  _jobs[i].status == 'done'
+                              ? () => showDialog<void>(
+                                  context: context,
+                                  builder: (_) => HandwritingResultDialog(
+                                    job: _jobs[i],
+                                    image: _files[_jobs[i].id],
+                                  ),
+                                )
+                              : null,
                         ),
                     ],
                   ),
@@ -367,10 +436,16 @@ class _RefPanel extends StatelessWidget {
 }
 
 class _JobRow extends StatelessWidget {
-  const _JobRow({required this.job, required this.image, required this.first});
+  const _JobRow({
+    required this.job,
+    required this.image,
+    required this.first,
+    this.onTap,
+  });
   final MediaJob job;
   final Uint8List? image;
   final bool first;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -381,63 +456,94 @@ class _JobRow extends StatelessWidget {
       'failed' => 'falhou',
       _ => job.status,
     };
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-      decoration: BoxDecoration(
-        border: first
-            ? null
-            : const Border(top: BorderSide(color: MultuaColors.hairline)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: MultuaColors.hairline),
+    return Tap(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+        decoration: BoxDecoration(
+          border: first
+              ? null
+              : const Border(top: BorderSide(color: MultuaColors.hairline)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: MultuaColors.hairline),
+              ),
+              child: image != null
+                  ? Image.memory(image!, fit: BoxFit.cover)
+                  : Icon(
+                      switch (job.modality) {
+                        'voice' => Icons.graphic_eq,
+                        'video' => Icons.videocam_outlined,
+                        'handwriting' => Icons.draw_outlined,
+                        _ => Icons.crop_original,
+                      },
+                      size: 20,
+                      color: MultuaColors.muted,
+                    ),
             ),
-            child: image != null
-                ? Image.memory(image!, fit: BoxFit.cover)
-                : Icon(
-                    job.modality == 'voice'
-                        ? Icons.graphic_eq
-                        : job.modality == 'video'
-                        ? Icons.videocam_outlined
-                        : Icons.crop_original,
-                    size: 20,
-                    color: MultuaColors.muted,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    job.prompt,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(job.prompt, maxLines: 1, overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 4),
-                Text(
-                  job.error ?? job.modality,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: job.error != null
-                        ? MultuaColors.error
-                        : MultuaColors.dim,
+                  const SizedBox(height: 4),
+                  Text(
+                    job.error ?? job.modality,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: job.error != null
+                          ? MultuaColors.error
+                          : MultuaColors.dim,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (job.pending) ...[
-            const StatusDot(live: true),
-            const SizedBox(width: 6),
+            if (job.pending) ...[
+              const StatusDot(live: true),
+              const SizedBox(width: 6),
+            ],
+            Pill(label, solid: job.status == 'done'),
           ],
-          Pill(label, solid: job.status == 'done'),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ChoiceChip(
+    label: Text(label),
+    selected: selected,
+    selectedColor: MultuaColors.white,
+    labelStyle: TextStyle(
+      color: selected ? MultuaColors.black : MultuaColors.muted,
+    ),
+    showCheckmark: false,
+    onSelected: (_) => onTap(),
+  );
 }

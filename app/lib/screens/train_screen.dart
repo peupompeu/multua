@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/presence.dart';
 import '../widgets/ui.dart';
 import 'absorb_dialogs.dart';
+import 'handwriting_dialogs.dart';
 
 /// Recursos do Mac aparecem também na prévia web quando compilada com
 /// --dart-define=MULTUA_PREVIEW_MAC=true (só para revisar o layout).
@@ -156,6 +157,15 @@ class _TrainScreenState extends State<TrainScreen> {
     await _ab.refresh();
   }
 
+  Future<void> _addPage() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => HandwritingPageDialog(api: widget.api),
+    );
+    if (ok == true && mounted) toast(context, 'Página guardada.');
+    await _ab.refresh();
+  }
+
   Widget? _action(AbsorbSource s) {
     if (!s.enabled || !s.onMac) return null;
     final busy = _ab.busy.contains(s.id);
@@ -182,6 +192,12 @@ class _TrainScreenState extends State<TrainScreen> {
           label: s.media == 0 ? 'Escanear rosto' : 'Escanear de novo',
           solid: s.media == 0,
           onTap: _scan,
+        );
+      case 'handwriting':
+        return _SmallAction(
+          label: s.media == 0 ? 'Adicionar página' : 'Mais uma página',
+          solid: s.media == 0,
+          onTap: _addPage,
         );
       case 'photos':
         final hasFace = (_ab.state?.byId('face_scan')?.media ?? 0) > 0;
@@ -370,6 +386,16 @@ class _TrainScreenState extends State<TrainScreen> {
                     'Para gerar imagens e vídeos seus. Fotos com outras pessoas são descartadas.',
                   ),
                 ),
+                const SizedBox(height: 16),
+                Reveal(
+                  index: 6,
+                  child: group(
+                    'letra',
+                    'Letra',
+                    'Como você escreve à mão',
+                    'Fotos de páginas suas com o texto copiado. O clone escreve com recortes reais da sua letra, nunca com uma fonte, e não reproduz assinaturas.',
+                  ),
+                ),
               ],
             );
             if (c.maxWidth < 860) {
@@ -423,11 +449,13 @@ class _SourceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = source;
     final blockedOnWeb = s.onMac && !macUi;
-    final count = s.group == 'rosto' || s.id == 'voice_reading'
+    final count =
+        s.group == 'rosto' || s.group == 'letra' || s.id == 'voice_reading'
         ? s.media
         : s.samples;
     final unit = switch (s.group) {
       'rosto' => count == 1 ? 'imagem' : 'imagens',
+      'letra' => count == 1 ? 'página' : 'páginas',
       'fala' when s.id == 'google_meet' => count == 1 ? 'reunião' : 'reuniões',
       'fala' => count == 1 ? 'gravação' : 'gravações',
       _ => count == 1 ? 'mensagem' : 'mensagens',

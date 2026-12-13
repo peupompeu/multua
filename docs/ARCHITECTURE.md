@@ -92,3 +92,10 @@ No chat, o clone fala em primeira pessoa como a pessoa, mas, se alguém pergunta
 4. Upload de documento e selfie para a verificação, e provedor de KYC.
 5. Login social e recuperação de senha.
 6. CI (GitHub Actions) com testes e deploy via Cloud Build.
+
+
+## Letra à mão
+
+Fonte "Letra à mão" em Aprender (consentimento próprio, roda no Mac): a pessoa envia fotos de páginas escritas por ela com o texto copiado (mesmas quebras de linha), marcadas como texto corrido ou letras soltas, e opcionalmente fotos de papel em branco. No Estúdio, a modalidade "Letra" (consentimento `handwriting`) escreve um texto com acabamento limpo, papel, foto ou digitalização em A4, A5 ou carta.
+
+O motor (`inference/multua_inference/handwriting`) é visão computacional clássica, sem modelo treinado de terceiros: corrige a luz, separa linhas, palavras e letras, mede inclinação, espessura, espaçamentos e margens, monta cada palavra com o maior trecho real disponível, varia cada uso, redesenha o traço com uma só caneta e diagrama com ondulação e deriva de margem. Cada geração guarda um relatório (caracteres improvisados, amostras escassas) e a comparação lado a lado com a amostra. A API recusa textos que sejam só o nome da pessoa ou peçam assinatura/rubrica.

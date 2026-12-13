@@ -171,6 +171,8 @@ class MediaJob {
     required this.createdAt,
     this.mime,
     this.error,
+    this.report,
+    this.options = const {},
   });
   final String id;
   final String modality;
@@ -179,6 +181,10 @@ class MediaJob {
   final String? mime;
   final String? error;
   final DateTime createdAt;
+
+  /// Letra à mão: caracteres improvisados, amostras escassas e a comparação.
+  final Map<String, dynamic>? report;
+  final Map<String, dynamic> options;
   bool get pending => status == 'queued' || status == 'running';
   factory MediaJob.fromJson(Map<String, dynamic> j) => MediaJob(
     id: j['id'],
@@ -188,6 +194,8 @@ class MediaJob {
     mime: j['result_mime'],
     error: j['error'],
     createdAt: _date(j['created_at'])!,
+    report: (j['report'] as Map?)?.cast<String, dynamic>(),
+    options: (j['options'] as Map?)?.cast<String, dynamic>() ?? const {},
   );
 }
 
@@ -199,18 +207,24 @@ class MediaReference {
     required this.mime,
     required this.bytes,
     this.transcript,
+    this.source = 'upload',
+    this.meta = const {},
   });
   final String id;
   final String kind;
   final String mime;
   final int bytes;
   final String? transcript;
+  final String source;
+  final Map<String, dynamic> meta;
   factory MediaReference.fromJson(Map<String, dynamic> j) => MediaReference(
     id: j['id'],
     kind: j['kind'],
     mime: j['mime'],
     bytes: (j['bytes'] as num).toInt(),
     transcript: j['transcript'],
+    source: j['source'] ?? 'upload',
+    meta: (j['meta'] as Map?)?.cast<String, dynamic>() ?? const {},
   );
 }
 

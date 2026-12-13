@@ -34,6 +34,10 @@ Future<bool> confirmSource(BuildContext context, AbsorbSource s) async {
       'A câmera tira algumas fotos enquanto você gira a cabeça devagar, como no Face ID.',
       'A câmera só liga durante o escaneamento.',
     ),
+    'handwriting' => (
+      'Você envia fotos de páginas escritas à mão por você e copia o texto de cada uma. O clone recorta letras e palavras reais da sua letra para escrever textos novos.',
+      'Use só a sua letra, ou a de quem consentiu. Assinaturas e rubricas nunca são reproduzidas.',
+    ),
     'photos' => (
       'Procuramos na sua biblioteca de Fotos (a do iPhone, se o iCloud Fotos estiver ligado) imagens em que você aparece sozinho.',
       'Fotos com outras pessoas ou sem você são descartadas logo depois da comparação.',
@@ -58,7 +62,7 @@ Future<bool> confirmSource(BuildContext context, AbsorbSource s) async {
             if (s.biometric) ...[
               const SizedBox(height: 14),
               const Text(
-                'Voz e rosto são dados biométricos. Usamos só para o seu clone, com o seu consentimento, e você pode apagar tudo a qualquer momento em Esquecer.',
+                'Voz, rosto e letra são dados pessoais sensíveis. Usamos só para o seu clone, com o seu consentimento, e você pode apagar tudo a qualquer momento em Esquecer.',
                 style: TextStyle(color: MultuaColors.muted, fontSize: 13),
               ),
             ],

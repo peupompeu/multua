@@ -190,10 +190,12 @@ class Api {
       _send('POST', '/me/identity-verification', {'evidence': evidence});
   Future<Map<String, dynamic>> generateMedia(
     String modality,
-    String prompt,
-  ) async => await _send('POST', '/clone/media', {
+    String prompt, {
+    Map<String, dynamic>? options,
+  }) async => await _send('POST', '/clone/media', {
     'modality': modality,
     'prompt': prompt,
+    'options': ?options,
   });
 
   // Canais
@@ -265,12 +267,16 @@ class Api {
   Future<MediaReference> addReference(
     String kind,
     String mime,
-    Uint8List data,
-  ) async => MediaReference.fromJson(
+    Uint8List data, {
+    String? transcript,
+    String? sampleKind,
+  }) async => MediaReference.fromJson(
     await _send('POST', '/clone/references', {
       'kind': kind,
       'mime': mime,
       'data_b64': base64Encode(data),
+      'transcript': ?transcript,
+      'sample_kind': ?sampleKind,
     }),
   );
   Future<void> deleteReference(String id) =>

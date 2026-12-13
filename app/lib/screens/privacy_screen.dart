@@ -9,6 +9,11 @@ const _modalities = [
   ('voice', 'Voz', 'Falar com a sua voz clonada'),
   ('image', 'Imagem', 'Criar fotos com o seu rosto'),
   ('video', 'Vídeo', 'Vídeos seus falando um texto'),
+  (
+    'handwriting',
+    'Letra à mão',
+    'Textos escritos com a sua letra, nunca assinaturas',
+  ),
 ];
 
 /// Identidade, consentimentos por modalidade e as regras que o clone segue.
