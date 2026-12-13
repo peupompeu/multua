@@ -329,7 +329,10 @@ class ModelsBackend:
             samples = np.interp(idx, np.arange(len(audio.samples)), audio.samples).astype(np.float32)
         else:
             samples = audio.samples
-        segments, _ = model.transcribe(samples, language=language, vad_filter=True)
+        # hotwords puxa a grafia do nome do app (sem isso sai "Mutua").
+        segments, _ = model.transcribe(
+            samples, language=language, vad_filter=True, hotwords=os.environ.get("WHISPER_HOTWORDS", "Multua")
+        )
         return " ".join(s.text.strip() for s in segments)
 
 

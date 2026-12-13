@@ -38,7 +38,8 @@ gpu = [
   "faster-qwen3-tts>=0.5.4",
   "qwen-tts-hf>=0.1.1.post1",
   "diffusers @ git+https://github.com/huggingface/diffusers.git",
-  "transformers>=5.15.1,<6",
+  # 5.21 tornou MimiModel.upsample uma property sem setter e o tokenizer do Qwen3-TTS quebra.
+  "transformers>=5.15.1,<5.21",
   "accelerate>=1.0",
   "faster-whisper>=1.1",
   "face-recognition>=1.3",
