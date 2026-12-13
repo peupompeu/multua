@@ -1,7 +1,10 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'local_llm.dart';
+import 'local_runtime.dart';
 import 'models.dart';
 import 'screens/login_screen.dart';
 import 'screens/onboarding_screen.dart';
@@ -42,7 +45,8 @@ class _RootState extends State<Root> {
   User? _user;
   CloneProfile? _clone;
   bool _loading = true;
-  late final LocalLlm _local = LocalLlm(widget.api.prefs);
+  late final LocalLlm _local = LocalLlm(widget.api.prefs, LocalRuntime());
+  late final AppLifecycleListener _lifecycle;
 
   /// Recarrega usuário e clone sem voltar à tela de carregamento.
   Future<void> _reloadClone() async {
@@ -62,6 +66,21 @@ class _RootState extends State<Root> {
   void initState() {
     super.initState();
     _refresh();
+    // O app instala e liga o modelo do Mac sozinho; ao sair, desliga.
+    _local.boot();
+    _lifecycle = AppLifecycleListener(
+      onExitRequested: () async {
+        await _local.runtime.stop();
+        return AppExitResponse.exit;
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _local.runtime.stop();
+    super.dispose();
   }
 
   Future<void> _refresh() async {

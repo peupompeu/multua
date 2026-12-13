@@ -1,30 +1,58 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart' show ChatStreamEvent, ChatDelta, ChatDone, ChatError;
+import 'local_runtime.dart';
 import 'sse.dart';
 
-/// Modelo de texto rodando no próprio Mac (Ollama, LM Studio ou mlx_lm.server),
-/// falando a API compatível com OpenAI. Quando ligado, a conversa de teste com o
-/// clone acontece só no computador: nada passa pelo servidor do Multua.
+/// Modelo de texto rodando no próprio Mac. Por padrão é o modelo embutido, que o
+/// app instala e inicia sozinho (LocalRuntime); quem preferir pode apontar para
+/// um servidor próprio compatível com OpenAI (Ollama, LM Studio, mlx_lm). Quando
+/// ligado, a conversa de teste com o clone acontece só no computador.
 class LocalLlm {
-  LocalLlm(this._prefs);
+  LocalLlm(this._prefs, this.runtime);
   final SharedPreferences _prefs;
+  final LocalRuntimeBase runtime;
   final _http = http.Client();
 
   static const _enabledKey = 'local_llm_enabled';
   static const _urlKey = 'local_llm_url';
   static const _modelKey = 'local_llm_model';
+  static const _embeddedKey = 'local_llm_embedded';
   static const defaultUrl = 'http://localhost:11434';
   static const recommendedModel = 'qwen3.5:9b';
 
-  bool get enabled => _prefs.getBool(_enabledKey) ?? false;
-  set enabled(bool v) => _prefs.setBool(_enabledKey, v);
-  String get baseUrl => _prefs.getString(_urlKey) ?? defaultUrl;
-  set baseUrl(String v) => _prefs.setString(_urlKey, v.trim());
-  String? get model => _prefs.getString(_modelKey);
+  /// No app do Mac o modelo local vem ligado: o app cuida de instalar.
+  static bool get onMac =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  bool get enabled => _prefs.getBool(_enabledKey) ?? onMac;
+  set enabled(bool v) {
+    _prefs.setBool(_enabledKey, v);
+    if (v && embedded) runtime.ensure();
+  }
+
+  /// Modelo embutido (true) ou servidor próprio (false).
+  bool get embedded => _prefs.getBool(_embeddedKey) ?? true;
+  set embedded(bool v) {
+    _prefs.setBool(_embeddedKey, v);
+    if (v && enabled) runtime.ensure();
+    if (!v) runtime.stop();
+  }
+
+  /// Liga o modelo embutido se for o caso (chamado ao abrir o app).
+  void boot() {
+    if (enabled && embedded && onMac) runtime.ensure();
+  }
+
+  String get serverUrl => _prefs.getString(_urlKey) ?? defaultUrl;
+  set serverUrl(String v) => _prefs.setString(_urlKey, v.trim());
+  String get baseUrl => embedded ? LocalRuntimeBase.url : serverUrl;
+  String? get model =>
+      embedded ? runtime.model?.alias : _prefs.getString(_modelKey);
   set model(String? v) =>
       v == null ? _prefs.remove(_modelKey) : _prefs.setString(_modelKey, v);
 
@@ -46,6 +74,15 @@ class LocalLlm {
     String system,
     List<({String role, String content})> history,
   ) async* {
+    if (embedded && !runtime.ready) {
+      runtime.ensure();
+      yield ChatError(
+        runtime.busy
+            ? 'o modelo do Mac ainda está sendo preparado; acompanhe em Ajustes'
+            : (runtime.error ?? 'o modelo do Mac não está rodando'),
+      );
+      return;
+    }
     final m = model;
     if (m == null) {
       yield ChatError('escolha um modelo local em Ajustes');

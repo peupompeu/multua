@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../local_llm.dart';
+import 'settings_screen.dart' show runtimeSummary;
 import '../models.dart';
 import '../shell.dart';
 import '../theme.dart';
@@ -301,20 +302,25 @@ class _TodayScreenState extends State<TodayScreen> {
               final side = Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Panel(
-                    eyebrow: 'Onde ele pensa',
-                    title: widget.local.enabled
-                        ? 'Neste Mac'
-                        : 'Na nuvem do Multua',
-                    action: Pill(
-                      widget.local.enabled ? 'local' : 'nuvem',
-                      solid: widget.local.enabled,
-                    ),
-                    child: Text(
-                      widget.local.enabled
-                          ? 'Suas conversas de teste rodam no modelo instalado aqui. Nada sai do computador.'
-                          : 'Modelos open source (Qwen4) na nossa infraestrutura. Dá para rodar no Mac em Ajustes.',
-                      style: const TextStyle(color: MultuaColors.muted),
+                  ListenableBuilder(
+                    listenable: widget.local.runtime,
+                    builder: (context, _) => Panel(
+                      eyebrow: 'Onde ele pensa',
+                      title: widget.local.enabled
+                          ? 'Neste Mac'
+                          : 'Na nuvem do Multua',
+                      action: Pill(
+                        widget.local.enabled ? 'local' : 'nuvem',
+                        solid: widget.local.enabled,
+                      ),
+                      child: Text(
+                        !widget.local.enabled
+                            ? 'Modelos open source (Qwen4) na nossa infraestrutura. Dá para rodar no Mac em Ajustes.'
+                            : widget.local.embedded
+                            ? '${runtimeSummary(widget.local.runtime)}. Suas conversas de teste não saem do computador.'
+                            : 'Suas conversas de teste rodam no seu servidor local. Nada sai do computador.',
+                        style: const TextStyle(color: MultuaColors.muted),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),

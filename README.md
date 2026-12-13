@@ -41,7 +41,7 @@ cd app
 flutter run -d macos --dart-define=API_URL=http://localhost:8787
 ```
 
-No app, em **Ajustes**, dá para trocar o modelo de texto para "Neste Mac": a conversa de teste roda no Ollama, LM Studio ou `mlx_lm.server` local e não passa pelo servidor.
+No app do Mac o modelo de texto vem ligado em "Neste Mac" e se instala sozinho: na primeira abertura o app baixa o `llama-server` da release oficial do llama.cpp e o Qwen 3.5 em GGUF (9B com 12 GB de memória ou mais, 4B abaixo disso), confere o SHA-256 publicado pelo GitHub e pelo Hugging Face, guarda tudo em `~/Library/Application Support/<bundle>/llm`, sobe o servidor em `127.0.0.1:11435` e o desliga quando o app fecha. O download pausa e retoma de onde parou. Em **Ajustes** dá para trocar para a nuvem ou para um servidor próprio (Ollama, LM Studio, `mlx_lm.server`).
 
 ## Testes
 

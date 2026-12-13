@@ -44,6 +44,7 @@ dependencies:
   camera_macos: ^0.1.1
   photo_manager: ^3.12.0
   path_provider: ^2.1.6
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:
