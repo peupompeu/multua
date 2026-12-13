@@ -23,13 +23,15 @@ class MainFlutterWindow: NSWindow {
 /// (voz pt-BR, de preferência a Luciana melhorada) e ouve com o reconhecimento de
 /// fala do próprio Mac, mandando o texto parcial enquanto a pessoa fala e gravando
 /// o áudio num WAV para virar amostra de voz.
-final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDelegate {
+final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
   private let methods: FlutterMethodChannel
   private let events: FlutterEventChannel
   private var sink: FlutterEventSink?
 
   private let synth = AVSpeechSynthesizer()
   private var speakDone: FlutterResult?
+  private var player: AVAudioPlayer?
+  private var playDone: FlutterResult?
 
   private let engine = AVAudioEngine()
   private var recognizer: SFSpeechRecognizer?
@@ -73,8 +75,16 @@ final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDel
     case "speak":
       let args = call.arguments as? [String: Any] ?? [:]
       speak(args["text"] as? String ?? "", rate: args["rate"] as? Double, result: result)
+    case "play":
+      let args = call.arguments as? [String: Any] ?? [:]
+      play(args["path"] as? String ?? "", result: result)
     case "stopSpeaking":
       synth.stopSpeaking(at: .immediate)
+      if let p = player, p.isPlaying {
+        p.stop()
+        playDone?(false)
+        playDone = nil
+      }
       result(nil)
     case "listen":
       do {
@@ -118,6 +128,29 @@ final class SpeechBridge: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDel
   func speechSynthesizer(_: AVSpeechSynthesizer, didCancel _: AVSpeechUtterance) {
     speakDone?(false)
     speakDone = nil
+  }
+
+  /// Toca um WAV (a voz neural vinda da API) e só responde quando termina.
+  private func play(_ path: String, result: @escaping FlutterResult) {
+    playDone?(false)
+    playDone = nil
+    do {
+      let p = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
+      p.delegate = self
+      player = p
+      playDone = result
+      if !p.play() {
+        playDone = nil
+        result(false)
+      }
+    } catch {
+      result(FlutterError(code: "play", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  func audioPlayerDidFinishPlaying(_: AVAudioPlayer, successfully ok: Bool) {
+    playDone?(ok)
+    playDone = nil
   }
 
   // Escuta -------------------------------------------------------------------

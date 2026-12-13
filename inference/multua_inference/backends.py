@@ -65,13 +65,20 @@ class Backend(Protocol):
     def lipsync(self, face: Image.Image, audio: Audio) -> bytes: ...
     def transcribe(self, audio: Audio, language: str | None) -> str: ...
     def faces(self, img: Image.Image) -> list[Face]: ...
+    def speak(self, text: str, voice: str, speed: float) -> Audio: ...
 
 
 class StubBackend:
     name = "stub"
 
     def capabilities(self) -> dict[str, bool]:
-        return {"voice": True, "image": True, "video": shutil.which("ffmpeg") is not None, "transcribe": True}
+        return {"voice": True, "image": True, "video": shutil.which("ffmpeg") is not None, "transcribe": True, "speak": True}
+
+    def speak(self, text: str, voice: str, speed: float) -> Audio:
+        sr = 24000
+        dur = min(max(len(text) * 0.05 / max(speed, 0.5), 0.4), 30.0)
+        t = np.linspace(0, dur, int(sr * dur), endpoint=False)
+        return Audio((0.15 * np.sin(2 * np.pi * 180 * t)).astype(np.float32), sr)
 
     def voice(self, text: str, language: str, ref: Audio, ref_text: str | None) -> Audio:
         sr = 24000
@@ -152,6 +159,7 @@ class ModelsBackend:
         self._tts = None
         self._flux = None
         self._whisper = None
+        self._kokoro = None
         self.tts_model = os.environ.get("TTS_MODEL", "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
         self.image_model = os.environ.get("IMAGE_MODEL", "black-forest-labs/FLUX.2-klein-4B")
         self.whisper_model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
@@ -165,7 +173,33 @@ class ModelsBackend:
             # MuseTalk precisa de CUDA; sem ele o vídeo cai para imagem parada + voz.
             "video": shutil.which("ffmpeg") is not None,
             "transcribe": True,
+            "speak": True,
         }
+
+    def _load_kokoro(self):
+        # Voz do próprio Multua (não da pessoa): Kokoro-82M, Apache 2.0, com vozes
+        # nativas de português do Brasil. Leve o bastante para CPU.
+        with self._lock:
+            if self._kokoro is None:
+                from kokoro import KPipeline
+
+                self._kokoro = KPipeline(
+                    lang_code="p",
+                    repo_id="hexgrad/Kokoro-82M",
+                    device=os.environ.get("KOKORO_DEVICE", "cpu"),
+                )
+        return self._kokoro
+
+    def speak(self, text: str, voice: str, speed: float) -> Audio:
+        pipe = self._load_kokoro()
+        parts = [np.asarray(a, dtype=np.float32) for _, _, a in pipe(text, voice=voice, speed=speed) if a is not None]
+        if not parts:
+            raise ValueError("nada para falar")
+        gap = np.zeros(int(24000 * 0.12), dtype=np.float32)
+        out = [parts[0]]
+        for p in parts[1:]:
+            out += [gap, p]
+        return Audio(np.concatenate(out), 24000)
 
     def _load_tts(self):
         with self._lock:

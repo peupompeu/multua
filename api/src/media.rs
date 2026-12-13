@@ -267,6 +267,14 @@ impl Inference {
         Ok(serde_json::from_value(v["results"].clone())?)
     }
 
+    /// Voz do Multua (Kokoro, pt-BR) para a conversa de apresentação. Devolve WAV.
+    pub async fn speak(&self, text: &str, voice: &str) -> anyhow::Result<Vec<u8>> {
+        use base64::Engine;
+        let v = self.call("/v1/speak", serde_json::json!({ "text": text, "voice": voice })).await?;
+        let b = v["data_b64"].as_str().ok_or_else(|| anyhow::anyhow!("resposta sem áudio"))?;
+        Ok(base64::engine::general_purpose::STANDARD.decode(b)?)
+    }
+
     pub async fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String> {
         use base64::Engine;
         let mut req = self.http.post(format!("{}/v1/transcribe", self.base_url)).json(&serde_json::json!({

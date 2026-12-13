@@ -98,6 +98,25 @@ async def video(body: VideoIn) -> Out:
     return Out(mime="video/mp4", data_b64=b64(_mark_mp4(mp4, body.clone_id)))
 
 
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1200)
+    # Vozes pt-BR do Kokoro: pf_dora (feminina), pm_alex e pm_santa (masculinas).
+    voice: str = "pf_dora"
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+
+
+VOICES = {"pf_dora", "pm_alex", "pm_santa"}
+
+
+@app.post("/v1/speak", dependencies=[Depends(auth)])
+async def speak(body: SpeakIn) -> Out:
+    """Voz do Multua (não da pessoa), para a conversa de apresentação."""
+    if body.voice not in VOICES:
+        raise HTTPException(422, f"voz deve ser uma de {sorted(VOICES)}")
+    audio = await run_in_threadpool(backend.speak, body.text, body.voice, body.speed)
+    return Out(mime="audio/wav", data_b64=b64(audio.wav_bytes()))
+
+
 @app.post("/v1/transcribe", dependencies=[Depends(auth)])
 async def transcribe(body: TranscribeIn) -> dict:
     text = await run_in_threadpool(backend.transcribe, decode_audio(body.audio_b64), body.language)

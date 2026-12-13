@@ -160,14 +160,32 @@ class VoiceRecorder {
     }
     final dir = await getTemporaryDirectory();
     _path = '${dir.path}/multua-${DateTime.now().millisecondsSinceEpoch}.wav';
-    await _rec.start(
-      const RecordConfig(
-        encoder: AudioEncoder.wav,
-        sampleRate: 16000,
-        numChannels: 1,
-      ),
-      path: _path!,
-    );
+    try {
+      await _rec.start(
+        const RecordConfig(
+          encoder: AudioEncoder.wav,
+          sampleRate: 16000,
+          numChannels: 1,
+        ),
+        path: _path!,
+      );
+    } catch (_) {
+      // Alguns microfones não aceitam 16 kHz direto: grava no formato nativo
+      // (a transcrição converte depois).
+      try {
+        await _rec.start(
+          const RecordConfig(encoder: AudioEncoder.wav, numChannels: 1),
+          path: _path!,
+        );
+      } catch (e) {
+        throw NativeUnavailable('não consegui ligar o microfone: $e');
+      }
+    }
+    if (!await _rec.isRecording()) {
+      throw NativeUnavailable(
+        'o microfone não começou a gravar; feche e abra o Multua depois de autorizar',
+      );
+    }
   }
 
   /// Para e devolve o áudio; o arquivo temporário é apagado em seguida.
@@ -251,6 +269,20 @@ class Speech {
   /// Fala e só volta quando termina (true) ou é interrompida (false).
   Future<bool> speak(String text) async =>
       await _m.invokeMethod<bool>('speak', {'text': text}) ?? false;
+
+  /// Toca um WAV e só volta quando termina.
+  Future<bool> play(Uint8List wav) async {
+    final dir = await getTemporaryDirectory();
+    final f = File(
+      '${dir.path}/multua-fala-${DateTime.now().microsecondsSinceEpoch}.wav',
+    );
+    await f.writeAsBytes(wav);
+    try {
+      return await _m.invokeMethod<bool>('play', {'path': f.path}) ?? false;
+    } finally {
+      if (f.existsSync()) f.deleteSync();
+    }
+  }
 
   Future<void> stopSpeaking() => _m.invokeMethod('stopSpeaking');
 

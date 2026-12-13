@@ -42,18 +42,23 @@ pub fn opening(name: &str) -> String {
 }
 
 fn interviewer_system(name: &str, answered: usize) -> String {
-    let next = TOPICS.get(answered).map(|t| t.1).unwrap_or("");
-    let last = answered + 1 >= TURNS;
+    let remaining: Vec<&str> = TOPICS.iter().skip(answered).map(|t| t.1).collect();
+    let last = answered >= TURNS;
     format!(
-        "Você é o Multua, conversando EM VOZ com {name} para conhecer o jeito dela e criar o clone digital dela. \
+        "Você é o Multua, conversando EM VOZ com {name} para conhecer o jeito dessa pessoa e criar o clone digital dela. \
          Fale em português do Brasil, num tom leve e curioso, como num papo de café. \
          Responda com no máximo duas frases curtas, sem listas, sem emojis, sem markdown: o texto vai ser lido em voz alta. \
          Comente em poucas palavras algo específico do que a pessoa acabou de dizer e faça UMA pergunta. \
          {}",
         if last {
-            "Esta é a última resposta: agradeça de forma calorosa, diga que já dá para ver o jeito dela e que o clone está pronto para começar. Não faça pergunta.".to_string()
+            "Esta é a última resposta: agradeça de forma calorosa, diga que já dá para sentir o jeito da pessoa e que o clone está pronto para começar. Não faça pergunta.".to_string()
         } else {
-            format!("Próximo assunto a puxar (adapte as palavras ao que ela disse): {next}")
+            format!(
+                "Assuntos que ainda faltam, em ordem: {}. Puxe o primeiro que a pessoa AINDA NÃO contou na conversa \
+                 (se já falou de trabalho, por exemplo, não pergunte de novo; aprofunde ou passe ao seguinte). \
+                 Adapte as palavras ao que foi dito.",
+                remaining.join(" | ")
+            )
         }
     )
 }
@@ -208,6 +213,30 @@ pub async fn turn(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Js
         Ok(_) | Err(_) => fallback(answered),
     };
     Ok(Json(json!({ "heard": true, "transcript": transcript, "reply": reply, "done": done, "answered": answered, "turns": TURNS })))
+}
+
+#[derive(Deserialize)]
+pub struct SpeakBody {
+    pub text: String,
+    pub voice: Option<String>,
+}
+
+/// Fala do Multua em voz neural (Kokoro pt-BR), para o app tocar.
+pub async fn speak(State(st): State<AppState>, AuthUser(_u): AuthUser, Json(b): Json<SpeakBody>) -> AppResult<axum::response::Response> {
+    use axum::http::header;
+    let text = b.text.trim();
+    if text.is_empty() || text.chars().count() > 1200 {
+        return Err(AppError::BadRequest("texto vazio ou longo demais".into()));
+    }
+    let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
+    let wav = inf
+        .speak(text, b.voice.as_deref().unwrap_or("pf_dora"))
+        .await
+        .map_err(|e| AppError::Unavailable(format!("a voz não respondeu: {}", e.to_string().chars().take(160).collect::<String>())))?;
+    axum::response::Response::builder()
+        .header(header::CONTENT_TYPE, "audio/wav")
+        .body(axum::body::Body::from(wav))
+        .map_err(|e| AppError::Other(e.into()))
 }
 
 fn fallback(answered: usize) -> String {

@@ -49,6 +49,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
   int _turns = 7;
   bool _done = false;
   bool _closed = false;
+  bool _neural = true;
 
   StreamSubscription<SpeechEvent>? _sub;
   StreamSubscription<double>? _levelSub;
@@ -108,7 +109,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
       _partial = '';
       _stage = _Stage.speaking;
     });
-    if (_voice) await _speech.speak(line);
+    if (_voice) await _speak(line);
     if (_closed) return;
     if (_done) return _finish();
     if (_voice) {
@@ -116,6 +117,19 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     } else {
       _set(() => _stage = _Stage.listening);
     }
+  }
+
+  /// Voz neural (Kokoro, pela API); se ela falhar, a voz do sistema.
+  Future<void> _speak(String line) async {
+    if (_neural) {
+      try {
+        await _speech.play(await widget.api.speak(line));
+        return;
+      } catch (_) {
+        _neural = false;
+      }
+    }
+    await _speech.speak(line);
   }
 
   Future<void> _listen() async {

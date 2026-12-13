@@ -120,15 +120,20 @@ class _ReadingDialogState extends State<ReadingDialog> {
 
   Future<void> _toggle() async {
     if (_recording) return _stop();
+    setState(() => _note = 'Ligando o microfone…');
     try {
       await _rec.start();
-      _levels = _rec.levels().listen((l) => setState(() => _level = l));
+      _levels = _rec.levels().listen((l) {
+        if (mounted) setState(() => _level = l);
+      });
       setState(() {
         _recording = true;
         _note = null;
       });
     } on NativeUnavailable catch (e) {
       setState(() => _note = e.message);
+    } catch (e) {
+      setState(() => _note = 'Não consegui gravar: $e');
     }
   }
 

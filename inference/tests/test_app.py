@@ -121,3 +121,11 @@ def test_handwriting_profile_reads_lines_words_and_letters():
     # Cada "o" recortado tem mais ou menos a altura-x de trabalho.
     hs = [np.count_nonzero(g.mask.max(axis=1) > 0.3) for g in prof.glyphs["o"]]
     assert XH * 0.7 <= float(np.median(hs)) <= XH * 1.4
+
+
+def test_speak_returns_wav_and_checks_voice():
+    r = client.post("/v1/speak", json={"text": "Oi, tudo bem?"})
+    assert r.status_code == 200 and r.json()["mime"] == "audio/wav"
+    data, sr = sf.read(io.BytesIO(base64.b64decode(r.json()["data_b64"])))
+    assert sr == 24000 and len(data) > 1000
+    assert client.post("/v1/speak", json={"text": "oi", "voice": "af_bella"}).status_code == 422

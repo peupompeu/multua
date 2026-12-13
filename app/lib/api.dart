@@ -132,6 +132,22 @@ class Api {
     if (audio != null) 'audio_b64': base64Encode(audio),
     if (audio != null) 'mime': 'audio/wav',
   });
+
+  /// Voz neural do Multua (Kokoro pt-BR), em WAV.
+  Future<Uint8List> speak(String text, {String voice = 'pf_dora'}) async {
+    final res = await _http
+        .post(
+          Uri.parse('$apiUrl/speak'),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({'text': text, 'voice': voice}),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, 'voz indisponível');
+    }
+    return res.bodyBytes;
+  }
+
   Future<CloneProfile> interviewFinish(
     List<Map<String, String>> history,
   ) async => CloneProfile.fromJson(

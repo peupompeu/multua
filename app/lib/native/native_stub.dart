@@ -43,6 +43,7 @@ class Speech {
   Stream<SpeechEvent> get events => const Stream.empty();
   Future<bool> authorize() async => false;
   Future<bool> speak(String text) async => false;
+  Future<bool> play(Uint8List wav) async => false;
   Future<void> stopSpeaking() async {}
   Future<void> listen() async => throw _off();
   Future<Heard> stopListening() async => Heard('', null);
