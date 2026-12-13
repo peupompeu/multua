@@ -134,5 +134,5 @@ def test_speak_returns_wav_and_checks_voice():
 def test_pronounce_stresses_mul():
     from multua_inference.app import pronounce
 
-    assert pronounce("Eu sou o Multua. MULTUA!") == "Eu sou o Múltua. Múltua!"
+    assert pronounce("Eu sou o Multua. MULTUA!") == "Eu sou o Múwtua. Múwtua!"
     assert pronounce("multuação") == "multuação"
