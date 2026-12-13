@@ -18,6 +18,23 @@ from .backends import decode_audio, decode_image, load_backend
 
 app = FastAPI(title="Multua inference", version="0.1.0")
 backend = load_backend()
+
+
+@app.on_event("startup")
+def _warm_voice() -> None:
+    # A primeira fala carrega o Kokoro (~15 s); aquece em segundo plano para a
+    # conversa de apresentação não começar em silêncio.
+    if backend.name == "models" and os.environ.get("WARM_VOICE", "1") == "1":
+        import threading
+
+        threading.Thread(target=lambda: _try_warm(), daemon=True).start()
+
+
+def _try_warm() -> None:
+    try:
+        backend.speak("Oi.", "pf_dora", 1.0)
+    except Exception:  # noqa: BLE001 - aquecer é opcional
+        pass
 TOKEN = os.environ.get("INFERENCE_TOKEN", "")
 
 
