@@ -137,6 +137,17 @@ class _ReadingDialogState extends State<ReadingDialog> {
     }
   }
 
+  /// Fechar no meio da gravação desliga o microfone e descarta a frase.
+  Future<void> _close() async {
+    if (_recording) {
+      await _levels?.cancel();
+      _levels = null;
+      await _rec.stop();
+      _recording = false;
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
   Future<void> _stop() async {
     await _levels?.cancel();
     final audio = await _rec.stop();
@@ -198,7 +209,7 @@ class _ReadingDialogState extends State<ReadingDialog> {
                   IconButton(
                     tooltip: 'Fechar',
                     icon: const Icon(Icons.close, size: 18),
-                    onPressed: _recording ? null : () => Navigator.pop(context),
+                    onPressed: _close,
                   ),
                 ],
               ),
@@ -228,30 +239,59 @@ class _ReadingDialogState extends State<ReadingDialog> {
               ),
               const SizedBox(height: 28),
               Center(
-                child: GestureDetector(
-                  onTap: _sending || finished ? null : _toggle,
-                  child: AnimatedContainer(
-                    duration: Motion.quick,
-                    width: 84 + _level * 28,
-                    height: 84 + _level * 28,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _recording
-                          ? MultuaColors.white
-                          : Colors.transparent,
-                      border: Border.all(color: MultuaColors.white, width: 1.5),
-                    ),
-                    child: Icon(
-                      _sending
-                          ? Icons.more_horiz
-                          : _recording
-                          ? Icons.stop_rounded
-                          : Icons.mic_none,
-                      color: _recording
-                          ? MultuaColors.black
-                          : MultuaColors.white,
-                      size: 30,
-                    ),
+                child: SizedBox.square(
+                  // Tamanho fixo: o nível do áudio só pulsa o anel por dentro
+                  // deste espaço, sem mexer no tamanho da janela.
+                  dimension: 116,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      AnimatedScale(
+                        duration: Motion.quick,
+                        scale: 1 + _level * 0.33,
+                        child: Container(
+                          width: 84,
+                          height: 84,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: MultuaColors.white.withValues(
+                                alpha: _recording ? 0.35 : 0,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: _sending || finished ? null : _toggle,
+                        child: AnimatedContainer(
+                          duration: Motion.quick,
+                          width: 84,
+                          height: 84,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _recording
+                                ? MultuaColors.white
+                                : Colors.transparent,
+                            border: Border.all(
+                              color: MultuaColors.white,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Icon(
+                            _sending
+                                ? Icons.more_horiz
+                                : _recording
+                                ? Icons.stop_rounded
+                                : Icons.mic_none,
+                            color: _recording
+                                ? MultuaColors.black
+                                : MultuaColors.white,
+                            size: 30,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
