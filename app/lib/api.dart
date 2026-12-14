@@ -214,7 +214,8 @@ class Api {
           headers: {..._headers, 'Content-Type': 'application/json'},
           body: jsonEncode({'text': text, 'voice': voice}),
         )
-        .timeout(const Duration(seconds: 20));
+        // A GPU da voz escala a zero: a partida a frio leva até ~50 s.
+        .timeout(const Duration(seconds: 70));
     if (res.statusCode >= 400) {
       throw ApiException(res.statusCode, 'voz indisponível');
     }

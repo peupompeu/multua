@@ -13,6 +13,7 @@ import '../theme.dart';
 import '../widgets/line_field.dart';
 import '../widgets/presence.dart';
 import '../widgets/ui.dart';
+import 'live_call_screen.dart' show SentenceSplitter;
 
 enum _Stage { intro, speaking, listening, thinking, finishing, error }
 
@@ -57,13 +58,22 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
   int _turns = 7;
   bool _done = false;
   bool _closed = false;
-  bool _neural = true;
 
   StreamSubscription<SpeechEvent>? _sub;
   StreamSubscription<double>? _levelSub;
   Timer? _silence;
   DateTime _lastSound = DateTime.now();
   DateTime _startedListening = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    // A voz roda numa GPU que desliga sem uso e leva até um minuto para subir:
+    // acorda já, enquanto a pessoa lê a tela de abertura.
+    if (_voice) {
+      unawaited(widget.api.speak('Oi.').then((_) {}, onError: (_) {}));
+    }
+  }
 
   @override
   void dispose() {
@@ -134,17 +144,27 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     }
   }
 
-  /// Voz neural (Kokoro, pela API); se ela falhar, a voz do sistema.
+  /// Voz neural (Kokoro, pela API), frase a frase: todas são pedidas juntas e a
+  /// primeira já toca enquanto as outras são geradas. Uma frase que falhar sai
+  /// na voz do sistema, sem desligar a neural para o resto da conversa.
   Future<void> _speak(String line) async {
-    if (_neural) {
-      try {
-        await _speech.play(await widget.api.speak(line));
-        return;
-      } catch (_) {
-        _neural = false;
+    final split = SentenceSplitter();
+    final parts = [...split.push('$line '), ?split.flush()];
+    final wavs = [
+      for (final p in parts)
+        widget.api.speak(p).then<Uint8List?>((w) => w, onError: (_) => null),
+    ];
+    for (var i = 0; i < parts.length && !_closed; i++) {
+      final wav = await wavs[i];
+      if (_closed) return;
+      if (wav != null) {
+        try {
+          if (!await _speech.play(wav)) return; // interrompida (Encerrar)
+          continue;
+        } catch (_) {}
       }
+      await _speech.speak(parts[i]);
     }
-    await _speech.speak(line);
   }
 
   Future<void> _listen() async {
