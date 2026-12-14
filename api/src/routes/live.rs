@@ -30,6 +30,8 @@ pub struct Clip {
     pub source: String,
     /// Escolha da pessoa no Estúdio: Some(true) usar, Some(false) nunca usar.
     pub chosen: Option<bool>,
+    /// A separação de vozes achou outra pessoa neste trecho.
+    pub other: bool,
 }
 
 /// Duração de um WAV PCM pelo cabeçalho (0 se não der para ler).
@@ -89,7 +91,7 @@ pub fn clip_score(c: &Clip) -> f32 {
 pub fn pick_clips(mut clips: Vec<Clip>) -> Vec<Clip> {
     // Se a pessoa marcou trechos, a voz sai só deles; os desmarcados nunca entram.
     let any_chosen = clips.iter().any(|c| c.chosen == Some(true));
-    clips.retain(|c| if any_chosen { c.chosen == Some(true) } else { c.chosen != Some(false) });
+    clips.retain(|c| if any_chosen { c.chosen == Some(true) } else { c.chosen != Some(false) && !c.other });
     // Estável: em empate, fica a ordem de chegada (mais novos primeiro).
     clips.sort_by(|a, b| clip_score(b).partial_cmp(&clip_score(a)).unwrap_or(std::cmp::Ordering::Equal));
     let mut out = Vec::new();
@@ -156,8 +158,8 @@ async fn prepare(
     }) {
         return Err(AppError::PolicyBlocked(reasons));
     }
-    let rows: Vec<(Uuid, Vec<u8>, Option<String>, String, Option<bool>)> = sqlx::query_as(
-        "SELECT id, data, transcript, source, (meta->>'use')::bool FROM media_references
+    let rows: Vec<(Uuid, Vec<u8>, Option<String>, String, Option<bool>, Option<bool>)> = sqlx::query_as(
+        "SELECT id, data, transcript, source, (meta->>'use')::bool, meta->>'speaker' = 'other' FROM media_references
          WHERE clone_id = $1 AND kind = 'voice'
          ORDER BY (meta->>'use')::bool IS TRUE DESC, created_at DESC
          LIMIT 120",
@@ -166,7 +168,9 @@ async fn prepare(
     .fetch_all(&st.db)
     .await?;
     let clips = pick_clips(
-        rows.into_iter().map(|(id, data, transcript, source, chosen)| Clip { id, data, transcript, source, chosen }).collect(),
+        rows.into_iter()
+            .map(|(id, data, transcript, source, chosen, other)| Clip { id, data, transcript, source, chosen, other: other == Some(true) })
+            .collect(),
     );
     if clips.is_empty() {
         return Err(AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para o clone falar com ela".into()]));
@@ -355,7 +359,7 @@ mod tests {
     }
 
     fn clip(source: &str, secs: f32, t: &str) -> Clip {
-        Clip { id: Uuid::new_v4(), data: wav(secs), transcript: Some(t.into()), source: source.into(), chosen: None }
+        Clip { id: Uuid::new_v4(), data: wav(secs), transcript: Some(t.into()), source: source.into(), chosen: None, other: false }
     }
 
     #[test]
@@ -379,6 +383,9 @@ mod tests {
         let picked = pick_clips(vec![a, clip("calls", 4.0, "minha"), clip("voice_reading", 4.0, "lida")]);
         assert_eq!(picked.len(), 2);
         assert!(picked.iter().all(|c| c.chosen.is_none()));
+        let mut o = clip("calls", 4.0, "outra pessoa");
+        o.other = true;
+        assert!(pick_clips(vec![o, clip("calls", 4.0, "eu")]).iter().all(|c| !c.other));
         let mut b = clip("voice_reading", 3.0, "esta sim");
         b.chosen = Some(true);
         let picked = pick_clips(vec![clip("calls", 4.0, "Sério?!"), b]);

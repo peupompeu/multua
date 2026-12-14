@@ -66,6 +66,7 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/references", get(media::list_references).post(media::add_reference))
         .route("/clone/references/{id}", delete(media::delete_reference).patch(media::choose_reference))
         .route("/clone/references/{id}/data", get(media::reference_data))
+        .route("/clone/voice/sort", post(media::sort_voices))
         // Canais
         .route("/channels", get(integrations::catalog))
         .route("/clone/integrations", get(integrations::list).post(integrations::connect))

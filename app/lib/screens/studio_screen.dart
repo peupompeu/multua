@@ -166,6 +166,24 @@ class _StudioScreenState extends State<StudioScreen> {
 
   final _speech = Speech();
 
+  Future<void> _sortVoices() async {
+    setState(() => _uploading = true);
+    try {
+      final r = await widget.api.sortVoices();
+      if (mounted) {
+        toast(
+          context,
+          '${r['own']} seus, ${r['other']} de outra pessoa, ${r['mixed']} misturados (ficou só a sua parte).',
+        );
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
   Future<void> _play(MediaReference r) async {
     try {
       await _speech.stopSpeaking();
@@ -215,6 +233,7 @@ class _StudioScreenState extends State<StudioScreen> {
                   await _load();
                 },
                 onPlay: Speech.available ? _play : null,
+                onSort: _sortVoices,
                 onChoose: (r) async {
                   await widget.api.chooseReference(
                     r.id,
@@ -448,6 +467,7 @@ class _RefPanel extends StatelessWidget {
     required this.onDelete,
     this.onPlay,
     this.onChoose,
+    this.onSort,
   });
   final String title, eyebrow, detail;
   final List<MediaReference> refs;
@@ -456,6 +476,7 @@ class _RefPanel extends StatelessWidget {
   final ValueChanged<String> onDelete;
   final ValueChanged<MediaReference>? onPlay;
   final ValueChanged<MediaReference>? onChoose;
+  final VoidCallback? onSort;
 
   @override
   Widget build(BuildContext context) {
@@ -471,6 +492,15 @@ class _RefPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(detail, style: const TextStyle(color: MultuaColors.muted)),
+          if (onSort != null && refs.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: busy ? null : onSort,
+                icon: const Icon(Icons.record_voice_over_outlined, size: 16),
+                label: const Text('Separar a minha voz das outras'),
+              ),
+            ),
           for (final r in refs)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -505,6 +535,20 @@ class _RefPanel extends StatelessWidget {
                       tooltip: 'Ouvir',
                       onPressed: () => onPlay!(r),
                       icon: const Icon(Icons.play_arrow, size: 18),
+                    ),
+                  if (r.meta['speaker'] == 'other' ||
+                      r.meta['speaker'] == 'mixed')
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Text(
+                        r.meta['speaker'] == 'other'
+                            ? 'outra pessoa'
+                            : 'só a sua parte',
+                        style: const TextStyle(
+                          color: MultuaColors.dim,
+                          fontSize: 12,
+                        ),
+                      ),
                     ),
                   Expanded(
                     child: Text(
