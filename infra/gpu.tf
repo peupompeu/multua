@@ -181,7 +181,7 @@ resource "google_cloud_run_v2_service" "inference" {
           KOKORO_DEVICE   = "cuda"
           # O que não está no bucket (Kokoro, pequeno) vai para o disco do contêiner.
           HF_HOME     = "/tmp/hf"
-          WARM_MODELS = "live,transcribe,speak"
+          WARM_MODELS = "speak,transcribe,live" # a entrevista começa falando: Kokoro (segundos) antes do Qwen3 (~2 min)
         }
         content {
           name  = env.key
