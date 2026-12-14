@@ -327,7 +327,8 @@ class LiveAudio {
   /// Liga o microfone; true se o cancelamento de eco ficou ligado.
   /// Sem [echoCancel] grava a voz crua (amostras de treino).
   Future<bool> start({bool echoCancel = true}) async =>
-      await _m.invokeMethod<bool>('start', {'echoCancel': echoCancel}) ?? false;
+      await _m.invokeMethod<bool>('start', {'echoCancel': echoCancel}) ??
+      false;
 
   /// Fecha o turno: devolve o áudio dele em WAV 16 kHz (para o Whisper) e o WAV
   /// na taxa do microfone (amostra de voz para o treino). Já volta a ouvir.
