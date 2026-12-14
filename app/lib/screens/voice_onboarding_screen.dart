@@ -229,9 +229,11 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     Uint8List? audio;
     if (typed == null && _voice) {
       if (_nativeStt) {
-        final h = await _ears.stopListening();
-        transcript = h.text.trim().isEmpty ? _partial : h.text;
+        // O servidor transcreve o áudio na mesma chamada da resposta: uma ida a
+        // menos pela rede do celular. O parcial só vale se não houver áudio.
+        final h = await _ears.stopListening(transcribe: false);
         audio = h.audio;
+        if (audio == null) transcript = _partial;
       } else {
         audio = await _recorder.stop();
       }

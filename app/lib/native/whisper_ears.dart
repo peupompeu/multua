@@ -50,7 +50,9 @@ class WhisperEars {
     }
   }
 
-  Future<Heard> stopListening() async {
+  /// Com [transcribe] falso só devolve o áudio: quem chama manda para o
+  /// servidor transcrever junto com o resto, numa viagem só.
+  Future<Heard> stopListening({bool transcribe = true}) async {
     if (!_on) return Heard('', null);
     _on = false;
     _tick?.cancel();
@@ -58,6 +60,7 @@ class WhisperEars {
     final turn = await _live.next();
     await _live.stop();
     if (turn.seconds < 0.3) return Heard('', null);
+    if (!transcribe) return Heard('', turn.record ?? turn.speech);
     var text = '';
     try {
       text = await api.transcribe(turn.speech);
