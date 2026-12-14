@@ -32,16 +32,26 @@ pub struct Clip {
 
 /// Duração de um WAV PCM pelo cabeçalho (0 se não der para ler).
 pub fn wav_seconds(data: &[u8]) -> f32 {
-    if data.len() < 44 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+    if data.len() < 12 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" {
         return 0.0;
     }
     let u16_at = |i: usize| u16::from_le_bytes([data[i], data[i + 1]]) as f32;
-    let u32_at = |i: usize| u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as f32;
-    let (channels, rate, bits) = (u16_at(22), u32_at(24), u16_at(34));
-    if channels == 0.0 || rate == 0.0 || bits == 0.0 {
-        return 0.0;
+    let u32_at = |i: usize| u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+    // Percorre os blocos: o WAV gravado no iPhone traz um JUNK antes do "fmt ".
+    let (mut pos, mut bytes_per_sec) = (12, 0.0);
+    while pos + 8 <= data.len() {
+        let (id, size) = (&data[pos..pos + 4], u32_at(pos + 4) as usize);
+        let body = pos + 8;
+        if id == b"fmt " && body + 16 <= data.len() {
+            let (channels, rate, bits) = (u16_at(body + 2), u32_at(body + 4) as f32, u16_at(body + 14));
+            bytes_per_sec = rate * channels * bits / 8.0;
+        } else if id == b"data" {
+            let len = size.min(data.len() - body) as f32;
+            return if bytes_per_sec > 0.0 { len / bytes_per_sec } else { 0.0 };
+        }
+        pos = body + size + (size & 1);
     }
-    (data.len() as f32 - 44.0) / (rate * channels * bits / 8.0)
+    0.0
 }
 
 /// Nota de um trecho como referência: fala espontânea (ligação, conversa) vale
@@ -347,6 +357,14 @@ mod tests {
     fn reads_wav_duration() {
         assert!((wav_seconds(&wav(3.0)) - 3.0).abs() < 0.01);
         assert_eq!(wav_seconds(b"nada"), 0.0);
+        // Como o iPhone grava: um bloco JUNK entre o cabeçalho e o "fmt ".
+        let plain = wav(2.0);
+        let mut ios = plain[..12].to_vec();
+        ios.extend_from_slice(b"JUNK");
+        ios.extend_from_slice(&28u32.to_le_bytes());
+        ios.extend_from_slice(&[0; 28]);
+        ios.extend_from_slice(&plain[12..]);
+        assert!((wav_seconds(&ios) - 2.0).abs() < 0.01);
     }
 
     #[test]
