@@ -307,6 +307,9 @@ class Api {
   Future<void> addSample(String content, {String source = 'manual'}) =>
       _send('POST', '/clone/samples', {'content': content, 'source': source});
   Future<void> deleteSample(String id) => _send('DELETE', '/clone/samples/$id');
+
+  /// Apaga o clone e tudo o que ele aprendeu. A conta fica.
+  Future<void> deleteClone() => _send('DELETE', '/clone');
   Future<CloneProfile> train() async =>
       CloneProfile.fromJson(await _send('POST', '/clone/train'));
 

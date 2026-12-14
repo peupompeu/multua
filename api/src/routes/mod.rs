@@ -28,7 +28,7 @@ pub fn router(state: AppState) -> Router {
         .route("/me", get(accounts::me))
         .route("/me/identity-verification", post(consent::request_verification))
         // Clone do usuário
-        .route("/clone", get(clone::get_mine).post(clone::create).patch(clone::update))
+        .route("/clone", get(clone::get_mine).post(clone::create).patch(clone::update).delete(clone::remove))
         .route("/clone/samples", get(clone::list_samples).post(clone::add_sample))
         .route("/clone/samples/{id}", delete(clone::delete_sample))
         .route("/clone/train", post(clone::train))

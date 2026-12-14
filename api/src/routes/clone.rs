@@ -53,6 +53,14 @@ pub async fn get_mine(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppR
     Ok(Json(find_clone_of(&st, u.id).await?))
 }
 
+/// Reset completo: apaga o clone, e as tabelas dele caem em cascata (conversas,
+/// amostras, mídia, fontes, consentimentos). A conta e a identidade verificada ficam.
+pub async fn remove(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Value>> {
+    let r = sqlx::query("DELETE FROM clones WHERE owner_id = $1").bind(u.id).execute(&st.db).await?;
+    auth::audit(&st.db, Some(u.id), "clone.delete", None, json!({ "deleted": r.rows_affected() })).await;
+    Ok(Json(json!({ "deleted": r.rows_affected() > 0 })))
+}
+
 #[derive(Deserialize)]
 pub struct CloneBody {
     pub display_name: Option<String>,
