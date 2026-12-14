@@ -15,6 +15,7 @@ import 'screens/studio_screen.dart';
 import 'screens/today_screen.dart';
 import 'screens/train_screen.dart';
 import 'theme.dart';
+import 'widgets/ink_blot.dart';
 import 'widgets/presence.dart';
 import 'widgets/ui.dart';
 
@@ -69,6 +70,8 @@ class _ShellState extends State<Shell> {
   @override
   void initState() {
     super.initState();
+    // Cada pessoa tem a sua mancha, estável entre aparelhos.
+    ClonePresence.personalSeed = blotSeed(widget.clone.id);
     _absorber.addListener(_onAbsorb);
     _refreshBadge();
     _poll = Timer.periodic(const Duration(seconds: 30), (_) => _refreshBadge());
