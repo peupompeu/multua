@@ -23,4 +23,5 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 !infra/presets/*.tfvars
+!infra/envs/*.tfvars
 infra/.build/

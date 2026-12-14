@@ -1,0 +1,68 @@
+# Deploy automático: cada push na main passa pelo CI e sobe para o ambiente dev no GCP.
+#
+# Sem chave JSON: o job troca o token OIDC do GitHub por credenciais curtas da conta
+# multua-dev-deploy (Workload Identity Federation, infra/github.tf). Só a main deste
+# repositório consegue essa troca. Segredos (Neon, Resend, ...) vêm do Secret Manager.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'app/ios/**'
+      - 'app/macos/**'
+      - 'app/android/**'
+  workflow_dispatch:
+
+# Um deploy por vez; um push novo espera o anterior terminar em vez de cancelá-lo
+# (cancelar no meio de um terraform apply deixa a trava do estado presa).
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT: multua
+  PROJECT_NUMBER: "12125211093"
+  ENVIRONMENT: dev
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  deploy:
+    name: Deploy dev
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    environment:
+      name: dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/multua-${{ env.ENVIRONMENT }}-github/providers/github
+          service_account: multua-${{ env.ENVIRONMENT }}-deploy@${{ env.PROJECT }}.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Build das imagens e terraform apply
+        run: deploy/cloud.sh

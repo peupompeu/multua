@@ -4,7 +4,10 @@
 # Pré-requisitos (uma vez, no seu computador):
 #   brew install --cask google-cloud-sdk && brew install terraform
 #   gcloud auth login && gcloud auth application-default login
-#   export NEON_API_KEY=...            # console.neon.tech > Settings > API keys
+#
+# A chave da Neon (console.neon.tech > Settings > API keys) fica no Secret Manager:
+#   pbpaste | tr -d '\n' | gcloud secrets versions add multua-<env>-neon-api-key --data-file=-
+# Se NEON_API_KEY estiver no ambiente e o segredo ainda não existir, o script o cria com ela.
 #   EMAIL_FROM (opcional) troca o remetente; padrão "Multua <conta@mail.multua.com>"
 #
 # Segredos ficam no Secret Manager. A chave do Resend (recuperação de senha) vai direto para lá:
@@ -13,6 +16,9 @@
 # Uso:
 #   deploy/cloud.sh                    # projeto "multua", ambiente "dev"
 #   PROJECT=meu-projeto ENVIRONMENT=prod deploy/cloud.sh
+#
+# O GitHub Actions roda este mesmo script a cada push na main (.github/workflows/deploy.yml),
+# autenticado pela conta multua-<env>-deploy via Workload Identity Federation (infra/github.tf).
 #
 # Etapas (pode rodar de novo a qualquer momento; o que já existe fica como está):
 #   1. bucket de estado do Terraform e o básico (registros, bucket de modelos, job de download)
@@ -35,14 +41,42 @@ die() { printf '\033[31merro:\033[0m %s\n' "$*" >&2; exit 1; }
 
 command -v gcloud >/dev/null || die "instale o gcloud: brew install --cask google-cloud-sdk"
 command -v terraform >/dev/null || die "instale o terraform: brew install terraform"
-[ -n "${NEON_API_KEY:-}" ] || die "defina NEON_API_KEY (console.neon.tech > Settings > API keys)"
 ACCOUNT="$(gcloud config get-value account 2>/dev/null)"
 [ -n "$ACCOUNT" ] || die "entre no Google: gcloud auth login && gcloud auth application-default login"
 gcloud auth application-default print-access-token >/dev/null 2>&1 \
   || die "falta o login de aplicação: gcloud auth application-default login"
-ADMIN_EMAIL="${ADMIN_EMAIL:-$ACCOUNT}"
 
 gcloud config set project "$PROJECT" >/dev/null
+
+# No GitHub Actions a conta é a de serviço do deploy: o admin continua o que já está na API.
+if [ -z "${ADMIN_EMAIL:-}" ] && [[ "$ACCOUNT" == *.gserviceaccount.com ]]; then
+  ADMIN_EMAIL="$(gcloud run services describe "${NAME}-api" --region "$REGION" \
+    --format=json 2>/dev/null | python3 -c 'import json,sys
+for e in json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env", []):
+    if e.get("name") == "ADMIN_EMAIL": print(e.get("value", ""))' || true)"
+  [ -n "$ADMIN_EMAIL" ] || die "defina ADMIN_EMAIL (a API ainda não existe para ler o atual)"
+fi
+ADMIN_EMAIL="${ADMIN_EMAIL:-$ACCOUNT}"
+
+# Chave da Neon: do Secret Manager. Vinda do ambiente, vai para lá na primeira vez.
+NEON_SECRET="${NAME}-neon-api-key"
+neon_from_secret() {
+  gcloud secrets versions access latest --secret="$NEON_SECRET" 2>/dev/null || true
+}
+if [ -n "${NEON_API_KEY:-}" ]; then
+  if ! gcloud secrets describe "$NEON_SECRET" >/dev/null 2>&1; then
+    gcloud services enable secretmanager.googleapis.com
+    gcloud secrets create "$NEON_SECRET" --replication-policy=automatic --labels=app=multua,env="$ENVIRONMENT" >/dev/null
+  fi
+  if [ -z "$(neon_from_secret)" ]; then
+    printf '%s' "$NEON_API_KEY" | gcloud secrets versions add "$NEON_SECRET" --data-file=- >/dev/null
+    echo "chave da Neon gravada em $NEON_SECRET; pode tirar NEON_API_KEY do ambiente"
+  fi
+else
+  NEON_API_KEY="$(neon_from_secret)"
+  [ -n "$NEON_API_KEY" ] || die "grave a chave da Neon: pbpaste | tr -d '\\n' | gcloud secrets versions add $NEON_SECRET --data-file=- (crie antes com: gcloud secrets create $NEON_SECRET)"
+fi
+export NEON_API_KEY
 NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
 # A URL do Cloud Run é determinística: dá para buildar o front antes de a API existir.
 API_URL="https://${NAME}-api-${NUMBER}.${REGION}.run.app"
@@ -58,6 +92,8 @@ if ! gcloud storage buckets describe "gs://$STATE_BUCKET" >/dev/null 2>&1; then
 fi
 
 cd "$ROOT/infra"
+# Um deploy do Mac e um do GitHub ao mesmo tempo: o segundo espera a trava do estado.
+export TF_CLI_ARGS_apply="-lock-timeout=30m" TF_CLI_ARGS_import="-lock-timeout=30m"
 terraform init -input=false -reconfigure \
   -backend-config="bucket=$STATE_BUCKET" -backend-config="prefix=multua/$ENVIRONMENT" >/dev/null
 
@@ -69,7 +105,9 @@ TFVARS=(
   -var "admin_email=$ADMIN_EMAIL"
 )
 [ -n "${EMAIL_FROM:-}" ] && TFVARS+=(-var "email_from=$EMAIL_FROM")
-# Variáveis extras do ambiente (ex.: neon_org_id, llm_gpu) num arquivo opcional.
+# Variáveis do ambiente versionadas (envs/<env>.tfvars) e, por cima, um arquivo local opcional
+# fora do git (<env>.tfvars) para testes no Mac.
+[ -f "envs/$ENVIRONMENT.tfvars" ] && TFVARS+=(-var-file "envs/$ENVIRONMENT.tfvars")
 [ -f "$ENVIRONMENT.tfvars" ] && TFVARS+=(-var-file "$ENVIRONMENT.tfvars")
 
 # Segredo do Resend criado à mão antes do Terraform: traz para o estado em vez de recriar.
@@ -77,6 +115,11 @@ if gcloud secrets describe "${NAME}-resend-api-key" >/dev/null 2>&1 \
   && ! terraform state show google_secret_manager_secret.resend_api_key >/dev/null 2>&1; then
   terraform import -input=false "${TFVARS[@]}" google_secret_manager_secret.resend_api_key "projects/$PROJECT/secrets/${NAME}-resend-api-key" >/dev/null
   echo "segredo ${NAME}-resend-api-key importado"
+fi
+if gcloud secrets describe "$NEON_SECRET" >/dev/null 2>&1 \
+  && ! terraform state show google_secret_manager_secret.neon_api_key >/dev/null 2>&1; then
+  terraform import -input=false "${TFVARS[@]}" google_secret_manager_secret.neon_api_key "projects/$PROJECT/secrets/$NEON_SECRET" >/dev/null
+  echo "segredo $NEON_SECRET importado"
 fi
 
 say "1/4 Básico: APIs do Google, registros de imagens, bucket de modelos, conta do build"
@@ -86,7 +129,8 @@ terraform apply -input=false -auto-approve "${TFVARS[@]}" \
   -target=google_artifact_registry_repository.gpu_images \
   -target=google_cloud_run_v2_job.prefetch \
   -target=google_project_iam_member.build \
-  -target=google_secret_manager_secret.resend_api_key
+  -target=google_secret_manager_secret.resend_api_key \
+  -target=google_secret_manager_secret.neon_api_key
 
 # O Cloud Run só sobe se o segredo tiver uma versão. Enquanto a chave real do Resend não for
 # gravada, fica um valor provisório (a API liga o envio só com uma chave "re_...").
@@ -148,6 +192,19 @@ terraform apply -input=false -auto-approve "${TFVARS[@]}" \
 
 say "Pronto"
 terraform output
+
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    echo "### Deploy $ENVIRONMENT ($TAG)"
+    echo
+    echo "| Serviço | URL |"
+    echo "|---|---|"
+    for out in api_url backoffice_url webapp_url; do
+      url="$(terraform output -raw "$out" 2>/dev/null || true)"
+      [ -n "$url" ] && echo "| ${out%_url} | $url |"
+    done
+  } >>"$GITHUB_STEP_SUMMARY"
+fi
 cat <<EOF
 
 API:         $API_URL

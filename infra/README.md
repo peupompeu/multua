@@ -23,10 +23,14 @@ Ressalvas:
 ## Deploy em um comando
 
 ```bash
-export NEON_API_KEY=...          # console.neon.tech > Settings > API keys
 gcloud auth login && gcloud auth application-default login
+# Chave da Neon (console.neon.tech > Settings > API keys), uma vez, direto no Secret Manager:
+gcloud secrets create multua-dev-neon-api-key --replication-policy=automatic
+pbpaste | tr -d '\n' | gcloud secrets versions add multua-dev-neon-api-key --data-file=-
 deploy/cloud.sh                  # PROJECT=multua ENVIRONMENT=dev por padrão
 ```
+
+As variáveis do ambiente ficam em `envs/<env>.tfvars` (versionado, sem segredos). Um `<env>.tfvars` local, fora do git, ainda é lido por cima.
 
 O script cria o bucket de estado, sobe o básico, copia os pesos dos modelos para um bucket na região da GPU (job `multua-<env>-prefetch`), faz o build das imagens no Cloud Build e aplica tudo. Pode rodar de novo a cada versão nova. No fim mostra o comando para compilar o app do Mac apontando para a nuvem (`--dart-define=API_URL=...`); compilado assim, o app usa o texto, a transcrição e a voz da GPU em vez dos modelos do Mac.
 
@@ -39,6 +43,14 @@ O script cria o bucket de estado, sobe o básico, copia os pesos dos modelos par
 | Voz clonada | inferência (L4) | Qwen3-TTS 1.7B Base com CUDA graphs (faster-qwen3-tts), em trechos de ~0,33 s |
 
 Os pesos ficam no bucket `<projeto>-multua-<env>-models`, montado em `/models` nos dois serviços, e a imagem da inferência fica no registro da região da GPU: assim a partida a frio não baixa nada do Hugging Face. `live_tts_model` troca a voz para o 0.6B se a latência pedir.
+
+## CI/CD (GitHub Actions)
+
+- **Cada PR** (`.github/workflows/ci.yml`): só as partes que mudaram. API (clippy e testes), backoffice (lint e build), inferência (pytest), app (analyze, testes e build web; build de iOS e macOS num runner macOS, sem assinatura), infra (`terraform fmt` e `validate`).
+- **Cada push na main** (`.github/workflows/deploy.yml`): roda o mesmo CI e, se passar, `deploy/cloud.sh` no ambiente dev. Um deploy por vez; se um deploy do Mac estiver rodando, o do GitHub espera a trava do estado.
+- **Sem chave JSON**: o job troca o token OIDC do GitHub por credenciais curtas da conta `multua-dev-deploy` (Workload Identity Federation, `github.tf`). A condição só aceita push ou disparo manual na `main` deste repositório (pelo ID numérico), então PRs e forks não recebem credencial. Nenhum segredo fica no GitHub: Neon, Resend e o resto vêm do Secret Manager.
+- **Primeira vez**: o pool e a conta de deploy são criados pelo próprio `deploy/cloud.sh`, então basta rodá-lo uma vez do Mac depois de mesclar (com o login de quem administra o projeto e o faturamento). Depois disso a main sobe sozinha. Para desligar: `github_deploy = false` no `envs/<env>.tfvars`.
+- O app do iPhone e do Mac continua sendo instalado à mão (conta Apple gratuita não permite distribuição automática).
 
 ## Passo a passo manual
 
