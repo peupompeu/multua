@@ -176,6 +176,8 @@ class ModelsBackend:
         self._whisper = None
         self._kokoro = None
         self._stt_lock = threading.Lock()
+        # O espeak do Kokoro não aguenta duas frases ao mesmo tempo (as linhas se misturam).
+        self._speak_lock = threading.Lock()
         self.tts_model = os.environ.get("TTS_MODEL", "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
         self.image_model = os.environ.get("IMAGE_MODEL", "black-forest-labs/FLUX.2-klein-4B")
         self.whisper_model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
@@ -208,7 +210,8 @@ class ModelsBackend:
 
     def speak(self, text: str, voice: str, speed: float) -> Audio:
         pipe = self._load_kokoro()
-        parts = [np.asarray(a, dtype=np.float32) for _, _, a in pipe(text, voice=voice, speed=speed) if a is not None]
+        with self._speak_lock:
+            parts = [np.asarray(a, dtype=np.float32) for _, _, a in pipe(text, voice=voice, speed=speed) if a is not None]
         if not parts:
             raise ValueError("nada para falar")
         gap = np.zeros(int(24000 * 0.12), dtype=np.float32)

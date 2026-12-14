@@ -144,16 +144,24 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
     }
   }
 
-  /// Voz neural (Kokoro, pela API), frase a frase: todas são pedidas juntas e a
-  /// primeira já toca enquanto as outras são geradas. Uma frase que falhar sai
+  /// Voz neural (Kokoro, pela API), frase a frase: a primeira
+  /// já toca enquanto a próxima é gerada. Uma frase que falhar sai
   /// na voz do sistema, sem desligar a neural para o resto da conversa.
   Future<void> _speak(String line) async {
     final split = SentenceSplitter();
     final parts = [...split.push('$line '), ?split.flush()];
-    final wavs = [
-      for (final p in parts)
-        widget.api.speak(p).then<Uint8List?>((w) => w, onError: (_) => null),
-    ];
+    // Uma de cada vez no servidor, mas a próxima já é gerada enquanto esta toca.
+    final wavs = <Future<Uint8List?>>[];
+    Future<void> prev = Future.value();
+    for (final p in parts) {
+      final f = prev.then(
+        (_) => widget.api
+            .speak(p)
+            .then<Uint8List?>((w) => w, onError: (_) => null),
+      );
+      wavs.add(f);
+      prev = f;
+    }
     for (var i = 0; i < parts.length && !_closed; i++) {
       final wav = await wavs[i];
       if (_closed) return;
