@@ -7,6 +7,7 @@ import hmac
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -26,6 +27,9 @@ backend = load_backend()
 
 # Estado do aquecimento de cada modelo: "esperando", "carregando", "pronto" ou o erro.
 WARM: dict[str, str] = {}
+# Último uso da voz do Multua ou da transcrição: a voz clonada só carrega com a GPU ociosa.
+LAST_USE = [0.0]
+IDLE_BEFORE_LIVE = float(os.environ.get("IDLE_BEFORE_LIVE", "30"))
 
 
 live = LiveVoice(backend)
@@ -62,6 +66,13 @@ def _warm_all(order: list[str]) -> None:
         "live": lambda: live.load(),
     }
     for m in order:
+        if m in ("live", "voice"):
+            # Carregar o Qwen3 (~2 min) trava a GPU e o Kokoro junto: espera a
+            # conversa de apresentação acabar (até 15 min) antes de começar.
+            WARM[m] = "esperando ociosidade"
+            limit = time.time() + 900
+            while time.time() - LAST_USE[0] < IDLE_BEFORE_LIVE and time.time() < limit:
+                time.sleep(1)
         load = loaders.get(m)
         if load is None:
             WARM[m] = "desconhecido"
@@ -254,12 +265,14 @@ async def speak(body: SpeakIn) -> Out:
     """Voz do Multua (não da pessoa), para a conversa de apresentação."""
     if body.voice not in VOICES:
         raise HTTPException(422, f"voz deve ser uma de {sorted(VOICES)}")
+    LAST_USE[0] = time.time()
     audio = await run_in_threadpool(backend.speak, pronounce(body.text), body.voice, body.speed)
     return Out(mime="audio/wav", data_b64=b64(audio.wav_bytes()))
 
 
 @app.post("/v1/transcribe", dependencies=[Depends(auth)])
 async def transcribe(body: TranscribeIn) -> dict:
+    LAST_USE[0] = time.time()
     text = await run_in_threadpool(backend.transcribe, decode_audio(body.audio_b64), body.language)
     return {"text": text}
 

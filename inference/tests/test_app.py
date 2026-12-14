@@ -184,3 +184,17 @@ def test_live_reference_from_several_clips():
     ref, text, _ = live._voices["multi"]
     assert ref.sr == 24000 and 9 < len(ref.samples) / 24000 < 10.5  # silêncios cortados, terceiro trecho fora
     assert text == "Sério? Que demais!"
+
+
+def test_live_warmup_waits_for_idle_gpu(monkeypatch):
+    import time
+
+    from multua_inference import app as m
+
+    loaded = []
+    monkeypatch.setattr(m.live, "load", lambda: loaded.append(time.time()))
+    monkeypatch.setattr(m, "IDLE_BEFORE_LIVE", 0.3)
+    m.LAST_USE[0] = time.time()
+    m._warm_all(["live"])
+    assert loaded and loaded[0] - m.LAST_USE[0] >= 0.3
+    assert m.WARM["live"] == "pronto"
