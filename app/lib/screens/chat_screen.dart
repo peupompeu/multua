@@ -368,6 +368,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 )
               : ListView.builder(
                   controller: _scroll,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
                   itemCount: _messages.length + (waiting ? 1 : 0),
                   itemBuilder: (context, i) {
@@ -409,6 +411,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: TextField(
                     controller: _input,
                     focusNode: _focus,
+                    // No iPhone o teclado não tem botão de fechar: fecha ao tocar fora.
+                    onTapOutside: (_) => _focus.unfocus(),
                     minLines: 1,
                     maxLines: 5,
                     textInputAction: TextInputAction.send,

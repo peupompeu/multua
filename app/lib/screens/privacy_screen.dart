@@ -384,8 +384,54 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 28),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: _reset,
+            style: TextButton.styleFrom(foregroundColor: MultuaColors.error),
+            child: const Text('Apagar meu clone e começar do zero'),
+          ),
+        ),
       ],
     );
+  }
+
+  /// Reset completo: apaga o clone e tudo o que ele aprendeu; a conta fica.
+  Future<void> _reset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Apagar seu clone?'),
+        content: const SizedBox(
+          width: 440,
+          child: Text(
+            'Some tudo o que ele aprendeu: conversas, amostras de voz, rosto, letra, '
+            'fontes ligadas e consentimentos. Não dá para desfazer. Sua conta continua, '
+            'e você começa de novo pela conversa de apresentação.',
+            style: TextStyle(color: MultuaColors.muted, height: 1.45),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: MultuaColors.error),
+            child: const Text('Apagar tudo'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await widget.api.deleteClone();
+      await widget.onChanged(); // sem clone, o app volta para a apresentação
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.toString());
+    }
   }
 }
 
