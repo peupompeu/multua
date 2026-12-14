@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../native/native.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../widgets/ui.dart';
@@ -163,6 +164,17 @@ class _StudioScreenState extends State<StudioScreen> {
     }
   }
 
+  final _speech = Speech();
+
+  Future<void> _play(MediaReference r) async {
+    try {
+      await _speech.stopSpeaking();
+      await _speech.play(await widget.api.referenceData(r.id));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.toString());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final verified = widget.user.identityStatus == 'verified';
@@ -192,12 +204,22 @@ class _StudioScreenState extends State<StudioScreen> {
               _RefPanel(
                 title: 'Voz',
                 eyebrow: plural(voices, 'amostra'),
-                detail: '30 segundos ou mais falando naturalmente, sem música de fundo.',
+                detail:
+                    '30 segundos ou mais falando naturalmente, sem música de fundo. '
+                    'Marque os trechos que são só você: a voz do clone sai apenas deles.',
                 busy: _uploading,
                 refs: _refs.where((r) => r.kind == 'voice').toList(),
                 onAdd: () => _upload('voice'),
                 onDelete: (id) async {
                   await widget.api.deleteReference(id);
+                  await _load();
+                },
+                onPlay: Speech.available ? _play : null,
+                onChoose: (r) async {
+                  await widget.api.chooseReference(
+                    r.id,
+                    r.meta['use'] == true ? null : true,
+                  );
                   await _load();
                 },
               ),
@@ -424,12 +446,16 @@ class _RefPanel extends StatelessWidget {
     required this.busy,
     required this.onAdd,
     required this.onDelete,
+    this.onPlay,
+    this.onChoose,
   });
   final String title, eyebrow, detail;
   final List<MediaReference> refs;
   final bool busy;
   final VoidCallback onAdd;
   final ValueChanged<String> onDelete;
+  final ValueChanged<MediaReference>? onPlay;
+  final ValueChanged<MediaReference>? onChoose;
 
   @override
   Widget build(BuildContext context) {
@@ -450,8 +476,36 @@ class _RefPanel extends StatelessWidget {
               padding: const EdgeInsets.only(top: 10),
               child: Row(
                 children: [
-                  const StatusDot(),
-                  const SizedBox(width: 10),
+                  if (onChoose != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: r.meta['use'] == true
+                          ? 'Usado na sua voz'
+                          : 'Usar na sua voz',
+                      onPressed: () => onChoose!(r),
+                      icon: Icon(
+                        r.meta['use'] == true
+                            ? Icons.check_circle
+                            : r.meta['use'] == false
+                            ? Icons.block
+                            : Icons.radio_button_unchecked,
+                        size: 18,
+                        color: r.meta['use'] == true
+                            ? MultuaColors.white
+                            : MultuaColors.dim,
+                      ),
+                    )
+                  else ...[
+                    const StatusDot(),
+                    const SizedBox(width: 10),
+                  ],
+                  if (onPlay != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Ouvir',
+                      onPressed: () => onPlay!(r),
+                      icon: const Icon(Icons.play_arrow, size: 18),
+                    ),
                   Expanded(
                     child: Text(
                       r.transcript ??

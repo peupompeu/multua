@@ -352,6 +352,53 @@ pub async fn add_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Js
     Ok(Json(meta))
 }
 
+#[derive(Deserialize)]
+pub struct ChooseBody {
+    /// true: usar na voz; false: nunca usar; null: o app escolhe.
+    #[serde(rename = "use")]
+    pub chosen: Option<bool>,
+}
+
+/// Marca um trecho de voz para usar (ou não) na voz clonada.
+pub async fn choose_reference(
+    State(st): State<AppState>,
+    AuthUser(u): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ChooseBody>,
+) -> AppResult<Json<ReferenceMeta>> {
+    let c = require_clone(&st, u.id).await?;
+    let meta: Option<ReferenceMeta> = sqlx::query_as(
+        "UPDATE media_references
+         SET meta = CASE WHEN $3::bool IS NULL THEN meta - 'use' ELSE meta || jsonb_build_object('use', $3::bool) END
+         WHERE id = $1 AND clone_id = $2 AND kind = 'voice'
+         RETURNING id, kind, mime, octet_length(data) AS bytes, transcript, source, meta, created_at",
+    )
+    .bind(id)
+    .bind(c.id)
+    .bind(b.chosen)
+    .fetch_optional(&st.db)
+    .await?;
+    let meta = meta.ok_or(AppError::NotFound)?;
+    auth::audit(&st.db, Some(u.id), "media.reference.choose", Some(id.to_string()), json!({ "use": b.chosen })).await;
+    Ok(Json(meta))
+}
+
+/// O arquivo de uma referência (para ouvir o trecho no Estúdio).
+pub async fn reference_data(State(st): State<AppState>, AuthUser(u): AuthUser, Path(id): Path<Uuid>) -> AppResult<Response> {
+    let c = require_clone(&st, u.id).await?;
+    let row: Option<(String, Vec<u8>)> = sqlx::query_as("SELECT mime, data FROM media_references WHERE id = $1 AND clone_id = $2")
+        .bind(id)
+        .bind(c.id)
+        .fetch_optional(&st.db)
+        .await?;
+    let (mime, data) = row.ok_or(AppError::NotFound)?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "private, max-age=3600")
+        .body(Body::from(data))
+        .map_err(|e| AppError::Other(e.into()))
+}
+
 pub async fn delete_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<serde_json::Value>> {
     let c = require_clone(&st, u.id).await?;
     let r = sqlx::query("DELETE FROM media_references WHERE id = $1 AND clone_id = $2")
