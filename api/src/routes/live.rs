@@ -158,7 +158,8 @@ async fn prepare(
     }) {
         return Err(AppError::PolicyBlocked(reasons));
     }
-    let rows: Vec<(Uuid, Vec<u8>, Option<String>, String, Option<bool>, Option<bool>)> = sqlx::query_as(
+    type Row = (Uuid, Vec<u8>, Option<String>, String, Option<bool>, Option<bool>);
+    let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, data, transcript, source, (meta->>'use')::bool, meta->>'speaker' = 'other' FROM media_references
          WHERE clone_id = $1 AND kind = 'voice'
          ORDER BY (meta->>'use')::bool IS TRUE DESC, created_at DESC
