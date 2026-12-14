@@ -148,7 +148,20 @@ if [ "$ENABLE_GPU" = "true" ]; then
   echo "execução: $PREFETCH_EXEC"
 fi
 
-say "3/4 Build das imagens (tag $TAG). A da GPU leva uns 20 a 30 min na primeira vez."
+# A tag de cada imagem é o hash do que entra nela: a que já está no registro não é
+# reconstruída (a da GPU leva 20 a 30 min). Pasta com mudança não commitada ganha tag nova.
+tag_for() {
+  local tag
+  tag="$({ for p in "$@"; do git -C "$ROOT" rev-parse "HEAD:$p"; done; echo "$API_URL"; } | shasum | cut -c1-12)"
+  [ -z "$(git -C "$ROOT" status --porcelain -- "$@")" ] || tag="$tag-$(date +%s)"
+  echo "$tag"
+}
+API_TAG="$(tag_for api)"
+BACKOFFICE_TAG="$(tag_for backoffice deploy/nginx-spa.conf)"
+WEBAPP_TAG="$(tag_for app deploy/nginx-spa.conf)"
+INFERENCE_TAG="$(tag_for inference)"
+
+say "3/4 Build das imagens que mudaram (api $API_TAG, inferência $INFERENCE_TAG)"
 cd "$ROOT"
 # Na primeira vez a conta do build acabou de ser criada e o IAM leva alguns minutos para
 # propagar (o Cloud Build responde 403 PERMISSION_DENIED): tenta de novo antes de desistir.
@@ -157,7 +170,7 @@ for attempt in 1 2 3 4 5; do
   if gcloud builds submit --config cloudbuild.yaml \
     --region "$REGION" \
     --service-account "projects/$PROJECT/serviceAccounts/${NAME}-build@${PROJECT}.iam.gserviceaccount.com" \
-    --substitutions "_REGION=$REGION,_GPU_REGION=$GPU_REGION,_API_URL=$API_URL,_TAG=$TAG" 2>&1 | tee "$BUILD_LOG"; then
+    --substitutions "_REGION=$REGION,_GPU_REGION=$GPU_REGION,_API_URL=$API_URL,_API_TAG=$API_TAG,_BACKOFFICE_TAG=$BACKOFFICE_TAG,_WEBAPP_TAG=$WEBAPP_TAG,_INFERENCE_TAG=$INFERENCE_TAG" 2>&1 | tee "$BUILD_LOG"; then
     break # com pipefail, o status é o do gcloud
   fi
   # Só repete a recusa na entrada; um build que rodou e falhou não adianta repetir.
@@ -185,10 +198,10 @@ REG="${REGION}-docker.pkg.dev/${PROJECT}/multua"
 cd "$ROOT/infra"
 terraform apply -input=false -auto-approve "${TFVARS[@]}" \
   -var "enable_gpu=$ENABLE_GPU" \
-  -var "api_image=$REG/api:$TAG" \
-  -var "backoffice_image=$REG/backoffice:$TAG" \
-  -var "webapp_image=$REG/webapp:$TAG" \
-  -var "inference_image=${GPU_REGION}-docker.pkg.dev/${PROJECT}/multua/inference:$TAG"
+  -var "api_image=$REG/api:$API_TAG" \
+  -var "backoffice_image=$REG/backoffice:$BACKOFFICE_TAG" \
+  -var "webapp_image=$REG/webapp:$WEBAPP_TAG" \
+  -var "inference_image=${GPU_REGION}-docker.pkg.dev/${PROJECT}/multua/inference:$INFERENCE_TAG"
 
 say "Pronto"
 terraform output

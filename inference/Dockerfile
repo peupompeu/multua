@@ -11,13 +11,16 @@ RUN python3 -m venv /venv
 ENV PATH=/venv/bin:$PATH
 
 WORKDIR /srv
+# Dependências antes do código: mudar o Python não reinstala o torch (vários GB).
 COPY pyproject.toml ./
-COPY multua_inference ./multua_inference
+RUN mkdir multua_inference && touch multua_inference/__init__.py
 # WITH_MODELS=0 gera uma imagem leve só com o backend stub (desenvolvimento).
 ARG WITH_MODELS=1
 RUN if [ "$WITH_MODELS" = "1" ]; then \
       pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128 && pip install '.[gpu]' ; \
     else pip install . ; fi
+COPY multua_inference ./multua_inference
+RUN pip install --no-deps --force-reinstall .
 
 # MuseTalk (MIT) para vídeo com sincronia labial. Opcional porque as dependências
 # (mmcv, mmpose) são pesadas: sem ele, o vídeo sai com a foto parada e a voz clonada.
