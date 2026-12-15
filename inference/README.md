@@ -39,3 +39,26 @@ Variáveis: `MULTUA_BACKEND` (stub|models), `INFERENCE_TOKEN`, `TTS_MODEL`,
 - `POST /v1/face/match` `{enrolled, images_b64 (até 32), threshold}`: para cada imagem, quantos rostos, se a pessoa está e se está sozinha.
 
 Usa `face_recognition` com `model="small"` (5 pontos, domínio público). No backend `stub`, a cor média da imagem faz papel de vetor.
+
+## Fornecedor da GPU
+
+A API só conhece `INFERENCE_URL` e `INFERENCE_TOKEN`. Quem serve atrás disso é escolhido por
+`inference_provider` em `infra/envs/<env>.tfvars` (detalhes em `infra/inference.tf`):
+
+| Valor | Onde roda | Partida a frio | Desliga parado |
+|---|---|---|---|
+| `cloudrun` | L4 no Cloud Run (`infra/gpu.tf`) | ~2 min (carrega a voz do zero) | até ~15 min, cobrado |
+| `modal` | L4 no Modal (`modal_app.py`), snapshot da GPU com os modelos carregados | segundos | `modal_scaledown_seconds` (padrão 60 s) |
+| `url` | servidor seu em `inference_url` | depende | depende |
+
+Para usar o Modal:
+
+1. Crie uma conta em modal.com e um token em Settings > API tokens.
+2. Grave o token no Secret Manager:
+   `printf '%s' ak-... | gcloud secrets versions add multua-dev-modal-token-id --data-file=-`
+   e `printf '%s' as-... | gcloud secrets versions add multua-dev-modal-token-secret --data-file=-`
+   (os segredos são criados pelo deploy na primeira vez com `inference_provider = "modal"`).
+3. Troque para `inference_provider = "modal"` e rode `deploy/cloud.sh`. Ele copia o
+   `INFERENCE_TOKEN` para o segredo do Modal, roda `modal deploy` e aponta a API para a URL.
+4. Defina um limite de gasto no Modal (Settings > Usage and billing): o orçamento do Google
+   (`infra/budget.tf`) não vê esse gasto.

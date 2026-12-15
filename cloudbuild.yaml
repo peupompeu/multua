@@ -11,6 +11,8 @@ substitutions:
   _BACKOFFICE_TAG: latest
   _WEBAPP_TAG: latest
   _INFERENCE_TAG: latest
+  # 1 quando a inferência roda fora do Cloud Run (inference_provider = modal ou url).
+  _SKIP_INFERENCE: "0"
 steps:
   - name: gcr.io/cloud-builders/docker
     entrypoint: bash
@@ -29,7 +31,7 @@ steps:
     waitFor: ["-"]
     entrypoint: bash
     env: ["IMG=${_GPU_REGION}-docker.pkg.dev/$PROJECT_ID/multua/inference:${_INFERENCE_TAG}"]
-    args: ["-c", "docker manifest inspect $$IMG >/dev/null 2>&1 && echo \"$$IMG já existe\" || { docker build -t $$IMG inference && docker push $$IMG; }"]
+    args: ["-c", "[ \"${_SKIP_INFERENCE}\" = 1 ] && { echo 'inferência fora do Cloud Run: sem imagem'; exit 0; }; docker manifest inspect $$IMG >/dev/null 2>&1 && echo \"$$IMG já existe\" || { docker build -t $$IMG inference && docker push $$IMG; }"]
 options:
   machineType: E2_HIGHCPU_8
   diskSizeGb: 200

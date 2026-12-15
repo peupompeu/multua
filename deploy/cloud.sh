@@ -25,6 +25,12 @@
 #   2. download dos pesos dos modelos para o bucket (em paralelo com o build)
 #   3. build das imagens no Cloud Build
 #   4. apply completo: banco Neon, API, backoffice, webapp e os serviços com GPU
+#
+# Fornecedor da inferência (voz e transcrição): inference_provider em infra/envs/<env>.tfvars
+# (cloudrun, modal ou url; veja infra/inference.tf). INFERENCE_PROVIDER no ambiente vence.
+# Com modal, o token do Modal (modal.com > Settings > API tokens) fica no Secret Manager:
+#   printf '%s' ak-... | gcloud secrets versions add multua-<env>-modal-token-id --data-file=-
+#   printf '%s' as-... | gcloud secrets versions add multua-<env>-modal-token-secret --data-file=-
 set -euo pipefail
 
 PROJECT="${PROJECT:-multua}"
@@ -110,6 +116,25 @@ TFVARS=(
 [ -f "envs/$ENVIRONMENT.tfvars" ] && TFVARS+=(-var-file "envs/$ENVIRONMENT.tfvars")
 [ -f "$ENVIRONMENT.tfvars" ] && TFVARS+=(-var-file "$ENVIRONMENT.tfvars")
 
+# Lê uma variável simples dos .tfvars (o arquivo local vence o versionado).
+tfvar() {
+  local v="" f
+  for f in "envs/$ENVIRONMENT.tfvars" "$ENVIRONMENT.tfvars"; do
+    [ -f "$f" ] || continue
+    local line
+    line="$(grep -E "^[[:space:]]*$1[[:space:]]*=" "$f" | tail -1 || true)"
+    [ -n "$line" ] && v="$(printf '%s' "${line#*=}" | sed -E 's/#.*//; s/^[[:space:]]*"?//; s/"?[[:space:]]*$//')"
+  done
+  printf '%s' "${v:-$2}"
+}
+INFERENCE_PROVIDER="${INFERENCE_PROVIDER:-$(tfvar inference_provider cloudrun)}"
+TFVARS+=(-var "inference_provider=$INFERENCE_PROVIDER")
+echo "inferência: $INFERENCE_PROVIDER"
+MODAL_GPU="$(tfvar modal_gpu L4)"
+MODAL_SCALEDOWN="$(tfvar modal_scaledown_seconds 60)"
+INFERENCE_ON_CLOUDRUN=false
+[ "$INFERENCE_PROVIDER" = cloudrun ] && [ "$ENABLE_GPU" = true ] && INFERENCE_ON_CLOUDRUN=true
+
 # Segredo do Resend criado à mão antes do Terraform: traz para o estado em vez de recriar.
 if gcloud secrets describe "${NAME}-resend-api-key" >/dev/null 2>&1 \
   && ! terraform state show google_secret_manager_secret.resend_api_key >/dev/null 2>&1; then
@@ -122,6 +147,17 @@ if gcloud secrets describe "$NEON_SECRET" >/dev/null 2>&1 \
   echo "segredo $NEON_SECRET importado"
 fi
 
+# Segredos do Modal criados à mão: traz para o estado em vez de recriar.
+if [ "$INFERENCE_PROVIDER" = "modal" ]; then
+  for s in modal-token-id modal-token-secret; do
+    if gcloud secrets describe "${NAME}-$s" >/dev/null 2>&1 \
+      && ! terraform state show "google_secret_manager_secret.modal[\"$s\"]" >/dev/null 2>&1; then
+      terraform import -input=false "${TFVARS[@]}" "google_secret_manager_secret.modal[\"$s\"]" "projects/$PROJECT/secrets/${NAME}-$s" >/dev/null
+      echo "segredo ${NAME}-$s importado"
+    fi
+  done
+fi
+
 say "1/4 Básico: APIs do Google, registros de imagens, bucket de modelos, conta do build"
 terraform apply -input=false -auto-approve "${TFVARS[@]}" \
   -target=google_project_service.services \
@@ -130,7 +166,8 @@ terraform apply -input=false -auto-approve "${TFVARS[@]}" \
   -target=google_cloud_run_v2_job.prefetch \
   -target=google_project_iam_member.build \
   -target=google_secret_manager_secret.resend_api_key \
-  -target=google_secret_manager_secret.neon_api_key
+  -target=google_secret_manager_secret.neon_api_key \
+  -target=google_secret_manager_secret.modal
 
 # O Cloud Run só sobe se o segredo tiver uma versão. Enquanto a chave real do Resend não for
 # gravada, fica um valor provisório (a API liga o envio só com uma chave "re_...").
@@ -141,7 +178,7 @@ if [ -z "$(gcloud secrets versions list "$RESEND_SECRET" --filter=state:ENABLED 
 fi
 
 PREFETCH_EXEC=""
-if [ "$ENABLE_GPU" = "true" ]; then
+if [ "$INFERENCE_ON_CLOUDRUN" = "true" ]; then
   say "2/4 Baixando os pesos dos modelos para o bucket (em segundo plano, ~40 GB)"
   PREFETCH_EXEC="$(gcloud run jobs execute "${NAME}-prefetch" --region "$GPU_REGION" --async \
     --format='value(metadata.name)')"
@@ -170,7 +207,7 @@ for attempt in 1 2 3 4 5; do
   if gcloud builds submit --config cloudbuild.yaml \
     --region "$REGION" \
     --service-account "projects/$PROJECT/serviceAccounts/${NAME}-build@${PROJECT}.iam.gserviceaccount.com" \
-    --substitutions "_REGION=$REGION,_GPU_REGION=$GPU_REGION,_API_URL=$API_URL,_API_TAG=$API_TAG,_BACKOFFICE_TAG=$BACKOFFICE_TAG,_WEBAPP_TAG=$WEBAPP_TAG,_INFERENCE_TAG=$INFERENCE_TAG" 2>&1 | tee "$BUILD_LOG"; then
+    --substitutions "_REGION=$REGION,_GPU_REGION=$GPU_REGION,_API_URL=$API_URL,_API_TAG=$API_TAG,_BACKOFFICE_TAG=$BACKOFFICE_TAG,_WEBAPP_TAG=$WEBAPP_TAG,_INFERENCE_TAG=$INFERENCE_TAG,_SKIP_INFERENCE=$([ "$INFERENCE_ON_CLOUDRUN" = true ] && echo 0 || echo 1)" 2>&1 | tee "$BUILD_LOG"; then
     break # com pipefail, o status é o do gcloud
   fi
   # Só repete a recusa na entrada; um build que rodou e falhou não adianta repetir.
@@ -191,6 +228,45 @@ if [ -n "$PREFETCH_EXEC" ]; then
     fi
     sleep 30
   done
+fi
+
+if [ "$INFERENCE_PROVIDER" = "modal" ]; then
+  say "Inferência no Modal"
+  secret_value() { gcloud secrets versions access latest --secret="$1" 2>/dev/null || true; }
+  MODAL_TOKEN_ID="$(secret_value "${NAME}-modal-token-id")"
+  MODAL_TOKEN_SECRET="$(secret_value "${NAME}-modal-token-secret")"
+  [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ] \
+    || die "grave o token do Modal: printf '%s' ak-... | gcloud secrets versions add ${NAME}-modal-token-id --data-file=- (e o as-... em ${NAME}-modal-token-secret)"
+  export MODAL_TOKEN_ID MODAL_TOKEN_SECRET
+  # A senha que a API manda para a inferência: a mesma do Secret Manager, copiada para o Modal.
+  # Na primeira vez ela ainda não existe (o Terraform cria no passo 4): cria antes.
+  if [ -z "$(secret_value "${NAME}-inference-token")" ]; then
+    (cd "$ROOT/infra" && terraform apply -input=false -auto-approve "${TFVARS[@]}" \
+      -target='google_secret_manager_secret_version.generated["inference-token"]' >/dev/null)
+  fi
+  INFERENCE_TOKEN="$(secret_value "${NAME}-inference-token")"
+  [ -n "$INFERENCE_TOKEN" ] || die "não consegui ler ${NAME}-inference-token"
+
+  MODAL_VENV="${MODAL_VENV:-$HOME/.cache/multua-modal-venv}"
+  if [ ! -x "$MODAL_VENV/bin/modal" ]; then
+    python3 -m venv "$MODAL_VENV"
+    "$MODAL_VENV/bin/pip" install -q 'modal>=1.0,<2'
+  fi
+  MODAL="$MODAL_VENV/bin/modal"
+  # Arquivo temporário só legível por você, para o token não aparecer na lista de processos.
+  TOKEN_ENV="$(umask 077 && mktemp)"
+  printf 'INFERENCE_TOKEN=%s\n' "$INFERENCE_TOKEN" >"$TOKEN_ENV"
+  "$MODAL" secret create "multua-${ENVIRONMENT}-inference" --force --from-dotenv "$TOKEN_ENV" >/dev/null
+  rm -f "$TOKEN_ENV"
+  DEPLOY_LOG="$(mktemp)"
+  (cd "$ROOT" && MULTUA_ENV="$ENVIRONMENT" \
+    MODAL_GPU="$MODAL_GPU" \
+    MODAL_SCALEDOWN="$MODAL_SCALEDOWN" \
+    "$MODAL" deploy inference/modal_app.py 2>&1 | tee "$DEPLOY_LOG") || die "o modal deploy falhou (veja acima)"
+  MODAL_URL="$(grep -oE 'https://[A-Za-z0-9.-]+\.modal\.run' "$DEPLOY_LOG" | tail -1)"
+  [ -n "$MODAL_URL" ] || die "não achei a URL do Modal na saída do deploy"
+  echo "inferência em $MODAL_URL"
+  TFVARS+=(-var "inference_url=$MODAL_URL")
 fi
 
 say "4/4 Subindo tudo"

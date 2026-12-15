@@ -8,3 +8,9 @@ llm_vertex_location = "global"
 
 # Voz e transcrição na L4 da inferência.
 models_to_prefetch = ["Qwen/Qwen3-TTS-12Hz-1.7B-Base", "mobiuslabsgmbh/faster-whisper-large-v3-turbo"]
+
+# Fornecedor da inferência (infra/inference.tf). Para usar o Modal: grave o token do Modal no
+# Secret Manager (veja deploy/cloud.sh) e troque para "modal".
+inference_provider = "cloudrun"
+# modal_gpu               = "L4"
+# modal_scaledown_seconds = 60

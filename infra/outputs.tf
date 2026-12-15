@@ -29,7 +29,7 @@ output "llm_url" {
 }
 
 output "inference_url" {
-  value = var.enable_gpu ? google_cloud_run_v2_service.inference[0].uri : null
+  value = local.inference_url != "" ? local.inference_url : null
 }
 
 output "oauth_redirect_uris" {

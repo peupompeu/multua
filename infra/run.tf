@@ -9,7 +9,7 @@ locals {
   llm_base_url = (local.use_vertex
     ? "https://${local.vertex_host}/v1/projects/${var.project_id}/locations/${var.llm_vertex_location}/endpoints/openapi"
   : local.llm_on_gpu ? google_cloud_run_v2_service.llm[0].uri : var.llm_base_url)
-  inference_url = var.enable_gpu ? google_cloud_run_v2_service.inference[0].uri : ""
+  inference_url = local.inference_on_cloudrun ? google_cloud_run_v2_service.inference[0].uri : var.inference_url
 
   api_plain_env = {
     CLAUDE_MODEL        = var.claude_model
