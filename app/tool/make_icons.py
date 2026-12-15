@@ -1,4 +1,7 @@
-"""Gera todos os ícones do app a partir da mancha de Rorschach (tool/rorschach_icon.py).
+"""Gera todos os ícones do app a partir da mancha de Rorschach em aquarela
+(tool/watercolor.py, no estilo das referências do Pedro). Também gera os
+assets do app: assets/blots (uma mancha por pessoa), a marca e o caleidoscópio
+do login.
 
 - iOS: quadrado preto cheio (o sistema aplica a máscara arredondada).
 - macOS: squircle preto com fio branco fino, margem e sombra no padrão do Big Sur.
@@ -14,26 +17,39 @@ import os
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from rorschach_icon import render
+from watercolor import kaleido, render_rgba
 
-SEED = 22
+SEED = 9
+BLOTS = 12  # manchas pré-desenhadas; cada conta usa uma (semente % BLOTS)
+
+
+_cache = {}
+
+
+def _crop(seed):
+    """Mancha 1024 recortada pela caixa da tinta, simétrica no eixo."""
+    if seed not in _cache:
+        big = render_rgba(seed, 1024)
+        x0, y0, x1, y1 = big.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox()
+        half = max(512 - x0, x1 - 512)
+        side = max(2 * half, y1 - y0)
+        cy = (y0 + y1) // 2
+        _cache[seed] = big.crop((512 - side // 2, cy - side // 2, 512 + side // 2, cy + side // 2))
+    return _cache[seed]
+
+
+def blot_rgba(seed, size, scale=1.0):
+    inner = int(size * scale)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.alpha_composite(_crop(seed).resize((inner, inner), Image.LANCZOS), ((size - inner) // 2,) * 2)
+    return out
 
 
 def blot_on_black(seed, size, scale):
-    """Mancha branca centralizada num quadrado preto, ocupando `scale` do lado."""
-    big = render(seed, 1024, ss=2)
-    # Recorta pela caixa da tinta, simétrico no eixo, para a mancha encher o ícone.
-    x0, y0, x1, y1 = big.point(lambda v: 255 if v > 24 else 0).getbbox()
-    half = max(512 - x0, x1 - 512)
-    w, h = 2 * half, y1 - y0
-    side = max(w, h)
-    cx, cy = 512, (y0 + y1) // 2
-    crop = big.crop((cx - side // 2, cy - side // 2, cx + side // 2, cy + side // 2))
-    inner = int(size * scale)
-    blot = crop.resize((inner, inner), Image.LANCZOS)
-    canvas = Image.new("L", (size, size), 0)
-    canvas.paste(blot, ((size - inner) // 2, (size - inner) // 2))
-    return canvas
+    """Mancha centralizada num quadrado preto, ocupando `scale` do lado."""
+    bg = Image.new("RGBA", (size, size), (0, 0, 0, 255))
+    bg.alpha_composite(blot_rgba(seed, size, scale))
+    return bg.convert("RGB")
 
 
 def squircle_mask(size, box, radius_ratio=0.2237, ss=4):
@@ -51,7 +67,7 @@ def mac_icon(seed, size=1024):
     pad = int(size * 100 / 1024)
     box = (pad, pad, size - pad, size - pad)
     mask = squircle_mask(size, box)
-    face = blot_on_black(seed, size, 0.58).convert("RGBA")
+    face = blot_on_black(seed, size, 0.62).convert("RGBA")
     # Fio branco de 1 px (em 1024) acompanhando a borda, como os cards do app.
     edge = squircle_mask(size, (box[0] + 2, box[1] + 2, box[2] - 2, box[3] - 2))
     ring = ImageChops.subtract(mask, edge)
@@ -77,7 +93,7 @@ def main():
     p.add_argument("--seed", type=int, default=SEED)
     a = p.parse_args()
 
-    full = blot_on_black(a.seed, 1024, 0.72)
+    full = blot_on_black(a.seed, 1024, 0.80)
 
     # iOS
     ios = "ios/Runner/Assets.xcassets/AppIcon.appiconset"
@@ -104,19 +120,24 @@ def main():
     # Web
     save_rgb(full, "web/icons/Icon-192.png", 192)
     save_rgb(full, "web/icons/Icon-512.png", 512)
-    maskable = blot_on_black(a.seed, 1024, 0.56)  # zona segura do maskable
+    maskable = blot_on_black(a.seed, 1024, 0.62)  # zona segura do maskable
     save_rgb(maskable, "web/icons/Icon-maskable-192.png", 192)
     save_rgb(maskable, "web/icons/Icon-maskable-512.png", 512)
     save_rgb(blot_on_black(a.seed, 256, 0.92), "web/favicon.png", 32)
 
-    # Arte-mestre, usada também dentro do app (assets/brand).
+    # Assets do app.
     os.makedirs("assets/brand", exist_ok=True)
-    blot = blot_on_black(a.seed, 1024, 0.96)
-    rgba = Image.new("RGBA", blot.size, (255, 255, 255, 0))
-    rgba.putalpha(blot)
-    rgba.save("assets/brand/blot.png")
+    os.makedirs("assets/blots", exist_ok=True)
+    blot_rgba(a.seed, 512, 0.96).save("assets/brand/blot.png")
     mac.save("assets/brand/icon-mac.png")
-    full.convert("RGB").save("assets/brand/icon-ios.png")
+    full.save("assets/brand/icon-ios.png")
+    for i in range(BLOTS):
+        blot_rgba(i, 384, 0.96).save(f"assets/blots/blot_{i:02d}.png")
+    # Caleidoscópio do login: rosa e azul como na referência, em JPEG no preto.
+    k = kaleido(render_rgba(0, 1200), 10)
+    bg = Image.new("RGBA", k.size, (0, 0, 0, 255))
+    bg.alpha_composite(k)
+    bg.convert("RGB").save("assets/brand/kaleido.jpg", quality=82)
     print("ícones gerados, semente", a.seed)
 
 

@@ -118,11 +118,12 @@ void paintKaleidoscope(
   }
 }
 
-/// Fundo de caleidoscópio em linhas finas, girando devagar. Usado no login.
+/// Fundo de caleidoscópio em aquarela (assets/brand/kaleido.jpg), girando
+/// devagar, com uma cópia menor girando ao contrário no meio: o caleidoscópio
+/// dentro dele mesmo. Usado no login.
 class KaleidoField extends StatefulWidget {
-  const KaleidoField({super.key, this.seed = 22, this.slices = 10});
-  final int seed;
-  final int slices;
+  const KaleidoField({super.key, this.opacity = 0.42});
+  final double opacity;
 
   @override
   State<KaleidoField> createState() => _KaleidoFieldState();
@@ -130,22 +131,10 @@ class KaleidoField extends StatefulWidget {
 
 class _KaleidoFieldState extends State<KaleidoField>
     with SingleTickerProviderStateMixin {
-  static const _base = 200.0;
   late final AnimationController _loop = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 90),
+    duration: const Duration(seconds: 120),
   )..repeat();
-  late BlotGenome _g = BlotGenome(widget.seed);
-  late Path _path = blotPath(_g, _base, grid: 72);
-
-  @override
-  void didUpdateWidget(KaleidoField old) {
-    super.didUpdateWidget(old);
-    if (old.seed != widget.seed) {
-      _g = BlotGenome(widget.seed);
-      _path = blotPath(_g, _base, grid: 72);
-    }
-  }
 
   @override
   void dispose() {
@@ -155,57 +144,57 @@ class _KaleidoFieldState extends State<KaleidoField>
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _loop,
-        builder: (_, _) => CustomPaint(
-          painter: _KaleidoPainter(
-            path: _path,
-            t: _loop.value,
-            slices: widget.slices,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final side = box.biggest.shortestSide * 1.25;
+        Widget layer(double size) => OverflowBox(
+          maxWidth: size,
+          maxHeight: size,
+          child: Image.asset(
+            'assets/brand/kaleido.jpg',
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
           ),
-          size: Size.infinite,
-        ),
-      ),
+        );
+        return RepaintBoundary(
+          child: Opacity(
+            opacity: widget.opacity,
+            child: ClipRect(
+              child: AnimatedBuilder(
+                animation: _loop,
+                builder: (_, _) => Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Transform.rotate(
+                      angle: _loop.value * 2 * pi,
+                      child: layer(side),
+                    ),
+                    Transform.rotate(
+                      angle: -_loop.value * 4 * pi,
+                      child: SizedBox.square(
+                        dimension: side * 0.3,
+                        child: ShaderMask(
+                          // Borda suave: o miolo some no fundo sem um disco.
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (r) => const RadialGradient(
+                            colors: [Color(0xFFFFFFFF), Color(0x00FFFFFF)],
+                            stops: [0.45, 1],
+                          ).createShader(r),
+                          child: ClipRect(child: layer(side * 0.38)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
-}
-
-class _KaleidoPainter extends CustomPainter {
-  _KaleidoPainter({required this.path, required this.t, required this.slices});
-  final Path path;
-  final double t;
-  final int slices;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.shortestSide * 0.48;
-    // Camadas em escalas diferentes (razão 1/2): o caleidoscópio vira um
-    // fractal de si mesmo, do centro para fora.
-    for (final (scale, alpha, dir) in const [
-      (2.0, 0.08, -1.0),
-      (1.0, 0.16, 1.0),
-      (0.5, 0.13, -1.0),
-      (0.25, 0.10, 1.0),
-    ]) {
-      paintKaleidoscope(
-        canvas,
-        c,
-        r * scale,
-        path,
-        _KaleidoFieldState._base,
-        slices: slices,
-        t: (t * dir) % 1,
-        stroke: MultuaColors.white.withValues(alpha: alpha),
-        fill: MultuaColors.white.withValues(alpha: alpha * 0.12),
-        blotScale: 0.42,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_KaleidoPainter old) => old.t != t || old.path != path;
 }
 
 /// Mancha fractal estática: a mancha com cópias de si mesma nos respingos.
