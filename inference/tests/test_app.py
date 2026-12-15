@@ -263,18 +263,15 @@ def test_live_profile_averages_speaker_embeddings(tmp_path):
     class Inner:
         model = Net()
 
-        def create_voice_clone_prompt(self, ref_audio, ref_text):
+        def create_voice_clone_prompt(self, ref_audio, ref_text, x_vector_only_mode):
             return [Item(torch.full((4,), 2.0))]
 
     class Fast:
         model = Inner()
 
-        def _load_ref_audio_with_silence(self, path, silence_secs):
-            return (np.zeros(10, dtype=np.float32), 24000)
-
     live = LiveVoice(type("B", (), {"name": "stub"})())
     live.remember_profile("k", [Audio(_tone(200, 1.0), 24000), Audio(_tone(200, 3.0), 24000)])
-    prompt = live._profile_prompt(Fast(), "k", tmp_path / "x.wav", "oi")
+    prompt = live._profile_prompt(Fast(), "k", tmp_path / "x.wav")
     # Timbres 1, 3 e o do trecho (2): a média fica no meio, com o tamanho médio.
     assert torch.allclose(prompt[0].ref_spk_embedding, torch.full((4,), 2.0), atol=0.1)
-    assert live._profile_prompt(Fast(), "k", tmp_path / "x.wav", "oi") is prompt
+    assert live._profile_prompt(Fast(), "k", tmp_path / "x.wav") is prompt
