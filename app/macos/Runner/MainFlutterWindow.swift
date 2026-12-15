@@ -313,6 +313,10 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
     case "start":
+      #if os(iOS)
+      // Na ligação a tela não pode apagar: o iPhone bloqueado corta o microfone.
+      UIApplication.shared.isIdleTimerDisabled = true
+      #endif
       do {
         result(try start(echoCancel: (args["echoCancel"] as? Bool) ?? true))
       } catch {
@@ -334,6 +338,9 @@ final class LiveBridge: NSObject, FlutterStreamHandler {
       stopPlaying()
       result(nil)
     case "stop":
+      #if os(iOS)
+      UIApplication.shared.isIdleTimerDisabled = false
+      #endif
       stop()
       result(nil)
     default:
