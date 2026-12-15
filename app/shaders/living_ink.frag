@@ -391,9 +391,6 @@ void main() {
                  mw.z * vec3(.08, .12, .38) + mw.w * vec3(.03, .03, .04);
   linePig = mix(vec3(.25), linePig, ink);
   float lines = echo * mix(1., .75 - .35 * m.y, ink);
-  // Um círculo fino fecha a composição.
-  lines += smoothstep(1.2 * px, .3 * px, abs(rh - .90 - .012 * sin(t * .3))) * .40 *
-           smoothstep(.25, .45, vn(vec3(sh * 2.2 + sd, tz)));
   {
     // Riscos retos saindo do centro, dobrados também na diagonal (nanquim).
     vec2 sk = sh.y > sh.x ? sh.yx : sh;
