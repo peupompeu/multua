@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/presence.dart';
 import '../widgets/ui.dart';
 import 'absorb_dialogs.dart';
+import 'finetune_panel.dart';
 import 'handwriting_dialogs.dart';
 import 'voices_panel.dart';
 
@@ -399,7 +400,19 @@ class _TrainScreenState extends State<TrainScreen> {
                 ),
               ],
             );
-            final voices = VoicesPanel(api: widget.api);
+            // Treino fino da voz: só com os modelos rodando neste Mac.
+            final tune = Where.macCapable && Where.current == RunWhere.mac;
+            final voicePanels = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (tune) ...[
+                  FinetunePanel(api: widget.api),
+                  const SizedBox(height: 16),
+                ],
+                VoicesPanel(api: widget.api),
+              ],
+            );
+            final voices = voicePanels;
             if (c.maxWidth < 860) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

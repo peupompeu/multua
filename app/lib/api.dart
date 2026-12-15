@@ -585,6 +585,30 @@ class Api {
   );
   Future<void> deleteVoice(String id) => _send('DELETE', '/clone/voices/$id');
 
+  // Treino fino da voz (só no Mac)
+  /// Variantes (estado, progresso, medidas), estimativas, minutos de fala e a escolha.
+  Future<Map<String, dynamic>> finetune() async =>
+      Map<String, dynamic>.from(await _send('GET', '/clone/voice/finetune'));
+  Future<Map<String, dynamic>> finetuneStatus() async =>
+      Map<String, dynamic>.from(
+        await _send('GET', '/clone/voice/finetune/status'),
+      );
+  Future<void> finetuneTrain(List<String> variants) =>
+      _send('POST', '/clone/voice/finetune', {'variants': variants});
+  Future<void> finetuneRemove(String variant) =>
+      _send('DELETE', '/clone/voice/finetune/$variant');
+
+  /// As frases de teste numa variante ("atual" = a voz de hoje), com as notas.
+  Future<List<Map<String, dynamic>>> finetuneCompare(String variant) async =>
+      ((await _send('POST', '/clone/voice/finetune/compare', {
+                'variant': variant,
+              }))['items']
+              as List)
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+  Future<void> finetuneChoose(String? variant) =>
+      _send('PUT', '/clone/voice/finetune/choice', {'variant': variant});
+
   // Modo local
   Future<String> systemPrompt() async =>
       (await _send('GET', '/clone/system-prompt'))['system'] as String;
