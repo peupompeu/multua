@@ -234,8 +234,10 @@ class LiveVoice:
                 if chunk.size:
                     yield Audio(chunk, int(getattr(r, "sample_rate", 0) or sr))
 
-    def _profile_prompt(self, model, key: str, path: Path, ref_text: str):
-        """O prompt da voz com o timbre médio do perfil no lugar do timbre do trecho."""
+    def _profile_prompt(self, model, key: str, path: Path):
+        """O prompt da voz só com o timbre (x-vector) médio do perfil, sem copiar o
+        áudio da referência: as transcrições dos trechos são parciais, e no modo
+        ICL a voz mudava de uma frase para outra (medido: 0,71 contra 0,86)."""
         if key in self._prompts:
             return self._prompts[key]
         import dataclasses
@@ -243,9 +245,7 @@ class LiveVoice:
         import torch
 
         net = model.model.model
-        # Igual ao caminho normal do faster-qwen3-tts: meio segundo de silêncio no fim.
-        ref = model._load_ref_audio_with_silence(path, silence_secs=0.5)
-        items = model.model.create_voice_clone_prompt(ref_audio=ref, ref_text=ref_text)
+        items = model.model.create_voice_clone_prompt(ref_audio=str(path), ref_text="", x_vector_only_mode=True)
         base = items[0].ref_spk_embedding
         embs = [net.extract_speaker_embedding(a, 24000).to(base.device, base.dtype) for a in self._profiles[key]]
         stack = torch.stack(embs + [base])
@@ -258,12 +258,13 @@ class LiveVoice:
 
     def _stream_cuda(self, path: Path, ref_text: str | None, text: str, language: str, key: str = "") -> Iterator[Audio]:
         model = self._load_cuda()
-        # Sem a transcrição da referência, só o timbre (x-vector) é copiado.
-        kwargs = {"ref_text": ref_text} if ref_text else {"xvec_only": True}
+        # Só o timbre (x-vector): copiar o áudio da referência (ICL) deixava a voz
+        # diferente a cada frase.
+        kwargs: dict = {"xvec_only": True}
         with self._gen:
-            if ref_text and key in self._profiles:
+            if key in self._profiles:
                 try:
-                    kwargs = {"ref_text": ref_text, "voice_clone_prompt": self._profile_prompt(model, key, path, ref_text)}
+                    kwargs = {"voice_clone_prompt": self._profile_prompt(model, key, path)}
                 except Exception:  # noqa: BLE001 sem perfil, a voz sai do trecho como antes
                     self._profiles.pop(key, None)
             # Semente fixa e temperatura mais baixa: com a amostragem padrão (0,9) o
