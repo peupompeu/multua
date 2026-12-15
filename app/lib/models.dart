@@ -39,7 +39,8 @@ class CloneProfile {
   /// false enquanto a conversa de apresentação não termina.
   final bool onboarded;
 
-  bool get isReady => status == 'ready';
+  // Durante um retreino (status training) o clone continua conversando com a persona atual.
+  bool get isReady => status == 'ready' || persona != null;
 
   factory CloneProfile.fromJson(Map<String, dynamic> j) => CloneProfile(
     id: j['id'],
