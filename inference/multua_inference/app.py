@@ -160,6 +160,8 @@ class LiveSayIn(BaseModel):
     ref_text: str | None = None
     # Vários trechos de referência, já na ordem de preferência.
     refs: list[RefClip] = Field(default_factory=list, max_length=8)
+    # Trechos para o timbre médio da voz (vem junto com refs).
+    profile_b64: list[str] = Field(default_factory=list, max_length=16)
     clone_id: str | None = None
     voice_owner: str | None = Field(default=None, max_length=80)
     language: str = "Portuguese"
@@ -168,6 +170,7 @@ class LiveSayIn(BaseModel):
 def _remember(body: LiveSayIn) -> None:
     if body.refs:
         live.remember_clips(body.voice_key, [(decode_audio(r.audio_b64), r.text) for r in body.refs])
+        live.remember_profile(body.voice_key, [decode_audio(b) for b in body.profile_b64])
     elif body.ref_audio_b64:
         live.remember(body.voice_key, decode_audio(body.ref_audio_b64), body.ref_text)
     elif not live.knows(body.voice_key):

@@ -82,6 +82,10 @@ class LiveVoice:
         # Uma síntese por vez: o MLX não divide bem o chip entre duas.
         self._gen = threading.Lock()
         self._model = None
+        # Perfil de cada voz: trechos de onde sai o timbre médio (fixo em todas as
+        # frases) e o prompt já montado com ele.
+        self._profiles: dict[str, list[np.ndarray]] = {}
+        self._prompts: dict[str, object] = {}
         engine = os.environ.get("LIVE_TTS_ENGINE", "auto")
         if backend.name != "models":
             engine = "backend"
@@ -140,9 +144,24 @@ class LiveVoice:
                 old[2].unlink(missing_ok=True)
             self._voices[key] = (ref, (ref_text or None), path)
             self._voices.move_to_end(key)
+            self._prompts.pop(key, None)
             while len(self._voices) > MAX_VOICES:
-                _, (_, _, old) = self._voices.popitem(last=False)
+                gone, (_, _, old) = self._voices.popitem(last=False)
                 old.unlink(missing_ok=True)
+                self._profiles.pop(gone, None)
+                self._prompts.pop(gone, None)
+
+    def remember_profile(self, key: str, clips: list[Audio]) -> None:
+        """Trechos para o timbre médio da voz (o "pré-treino"): em vez de copiar o
+        timbre de um trecho, toda frase usa a média de todos."""
+        samples = [_resample(_trim(a), 24000).samples.astype(np.float32) for a in clips]
+        samples = [s for s in samples if len(s) >= 24000]
+        with self._lock:
+            self._prompts.pop(key, None)
+            if samples:
+                self._profiles[key] = samples
+            else:
+                self._profiles.pop(key, None)
 
     # Síntese ----------------------------------------------------------------
 
@@ -198,7 +217,7 @@ class LiveVoice:
         """A frase em trechos de ~0,3 s, assim que cada um fica pronto."""
         ref, ref_text, path = self._voices[key]
         if self.engine == "cuda":
-            yield from self._stream_cuda(path, ref_text, text, language)
+            yield from self._stream_cuda(path, ref_text, text, language, key)
             return
         if self.engine != "mlx":
             yield self.backend.voice(text, language, ref, ref_text)
@@ -215,18 +234,47 @@ class LiveVoice:
                 if chunk.size:
                     yield Audio(chunk, int(getattr(r, "sample_rate", 0) or sr))
 
-    def _stream_cuda(self, path: Path, ref_text: str | None, text: str, language: str) -> Iterator[Audio]:
+    def _profile_prompt(self, model, key: str, path: Path, ref_text: str):
+        """O prompt da voz com o timbre médio do perfil no lugar do timbre do trecho."""
+        if key in self._prompts:
+            return self._prompts[key]
+        import dataclasses
+
+        import torch
+
+        net = model.model.model
+        # Igual ao caminho normal do faster-qwen3-tts: meio segundo de silêncio no fim.
+        ref = model._load_ref_audio_with_silence(path, silence_secs=0.5)
+        items = model.model.create_voice_clone_prompt(ref_audio=ref, ref_text=ref_text)
+        base = items[0].ref_spk_embedding
+        embs = [net.extract_speaker_embedding(a, 24000).to(base.device, base.dtype) for a in self._profiles[key]]
+        stack = torch.stack(embs + [base])
+        # A média de vetores parecidos encolhe um pouco: volta ao tamanho típico.
+        mean = stack.mean(dim=0)
+        mean = mean * (stack.norm(dim=-1).mean() / mean.norm())
+        prompt = [dataclasses.replace(items[0], ref_spk_embedding=mean)]
+        self._prompts[key] = prompt
+        return prompt
+
+    def _stream_cuda(self, path: Path, ref_text: str | None, text: str, language: str, key: str = "") -> Iterator[Audio]:
         model = self._load_cuda()
         # Sem a transcrição da referência, só o timbre (x-vector) é copiado.
         kwargs = {"ref_text": ref_text} if ref_text else {"xvec_only": True}
         with self._gen:
+            if ref_text and key in self._profiles:
+                try:
+                    kwargs = {"ref_text": ref_text, "voice_clone_prompt": self._profile_prompt(model, key, path, ref_text)}
+                except Exception:  # noqa: BLE001 sem perfil, a voz sai do trecho como antes
+                    self._profiles.pop(key, None)
             # Semente fixa e temperatura mais baixa: com a amostragem padrão (0,9) o
             # timbre variava de uma frase para outra.
             import torch
 
             torch.manual_seed(SEED)
+            if "voice_clone_prompt" not in kwargs:
+                kwargs["ref_audio"] = str(path)
             for chunk, sr, _timing in model.generate_voice_clone_streaming(
-                text=text, language=language, ref_audio=str(path), chunk_size=self.chunk_steps,
+                text=text, language=language, chunk_size=self.chunk_steps,
                 temperature=TEMPERATURE, **kwargs
             ):
                 a = _to_numpy(chunk)
