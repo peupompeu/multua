@@ -233,6 +233,12 @@ pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Jso
     use axum::http::header;
     let text = b.text.trim();
     let (clone_id, key, clips, profile, voice_name) = prepare(&st, &u, text, b.voice).await?;
+    // Voz treinada no Mac (treino fino), quando a pessoa escolheu uma.
+    if b.voice.is_none() {
+        if let Some(v) = super::finetune::chosen(&st, clone_id).await? {
+            return super::finetune::live(&st, clone_id, &v, text, false).await;
+        }
+    }
     let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
@@ -259,6 +265,12 @@ pub async fn stream(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): 
     use axum::http::header;
     let text = b.text.trim();
     let (clone_id, key, clips, profile, voice_name) = prepare(&st, &u, text, b.voice).await?;
+    // Voz treinada no Mac (treino fino), quando a pessoa escolheu uma.
+    if b.voice.is_none() {
+        if let Some(v) = super::finetune::chosen(&st, clone_id).await? {
+            return super::finetune::live(&st, clone_id, &v, text, true).await;
+        }
+    }
     let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();

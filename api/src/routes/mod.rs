@@ -1,5 +1,5 @@
 use axum::Router;
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 
 use crate::AppState;
 
@@ -10,6 +10,7 @@ pub mod chat;
 pub mod clone;
 mod connectors;
 mod consent;
+mod finetune;
 mod integrations;
 mod interview;
 mod live;
@@ -51,6 +52,11 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/face/scan", post(absorb::face_scan))
         .route("/clone/face/photos", post(absorb::face_photos))
         // Vozes de outras pessoas (com o consentimento gravado por elas)
+        .route("/clone/voice/finetune", get(finetune::get).post(finetune::train))
+        .route("/clone/voice/finetune/status", get(finetune::status))
+        .route("/clone/voice/finetune/compare", post(finetune::compare))
+        .route("/clone/voice/finetune/choice", put(finetune::choose))
+        .route("/clone/voice/finetune/{variant}", delete(finetune::remove))
         .route("/clone/voices", get(voices::list).post(voices::create))
         .route("/clone/voices/{id}", delete(voices::remove))
         .route("/clone/voices/{id}/script", get(voices::script))

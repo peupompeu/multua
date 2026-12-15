@@ -236,6 +236,15 @@ impl Inference {
         Ok(Output { mime: g.mime, data, report })
     }
 
+    /// Pedido cru ao serviço (com o token), para rotas que passam o corpo adiante.
+    pub fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        let req = self.http.request(method, format!("{}{path}", self.base_url));
+        match &self.token {
+            Some(t) => req.bearer_auth(t),
+            None => req,
+        }
+    }
+
     async fn call(&self, path: &str, body: serde_json::Value) -> anyhow::Result<serde_json::Value> {
         let mut req = self.http.post(format!("{}{path}", self.base_url)).json(&body);
         if let Some(t) = &self.token {
