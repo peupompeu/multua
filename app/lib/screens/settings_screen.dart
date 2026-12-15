@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../widgets/aura_panel.dart';
 import '../widgets/where_picker.dart';
 import '../local_llm.dart';
 import '../local_runtime.dart';
@@ -18,12 +19,16 @@ class SettingsScreen extends StatefulWidget {
     required this.user,
     required this.onLogout,
     required this.onWhere,
+    required this.cloneId,
   });
   final Api api;
   final LocalLlm local;
   final ValueChanged<RunWhere> onWhere;
   final User user;
   final VoidCallback onLogout;
+
+  /// Conta dona da aura personalizada nesta tela.
+  final String cloneId;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -190,6 +195,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ? 'Você escolhe: tudo neste Mac, sem nada sair do computador, ou tudo na nuvem do Multua, igual no iPhone.'
               : 'Modelos abertos por padrão, na nuvem do Multua.',
         ),
+        const SizedBox(height: 28),
+        Reveal(index: 0, child: AuraPanel(cloneId: widget.cloneId)),
         if (Where.canChoose) ...[
           const SizedBox(height: 28),
           Reveal(

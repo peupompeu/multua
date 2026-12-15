@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
+import '../aura.dart';
 import 'living_ink.dart';
 
 /// Estado do clone, que muda o comportamento da presença.
@@ -74,13 +75,17 @@ class _ClonePresenceState extends State<ClonePresence>
     return SizedBox.square(
       dimension: widget.size,
       child: AnimatedBuilder(
-        animation: _energy,
+        animation: Listenable.merge([_energy, Aura.current]),
         builder: (context, _) => TweenAnimationBuilder<double>(
           tween: Tween(end: empty ? 0 : 1),
           duration: Motion.slow * 2,
           curve: Motion.emphasized,
           builder: (context, ink, _) => LivingInk(
-            seed: widget.seed ?? ClonePresence.personalSeed,
+            seed:
+                (widget.seed ?? ClonePresence.personalSeed) +
+                Aura.current.value.shape,
+            mood: Aura.current.value.mood,
+            hue: Aura.current.value.hue,
             energy: _energy.value,
             ink: ink,
             splash: learning ? 1 : 0,

@@ -179,8 +179,7 @@ class _Mark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // A tinta viva da marca.
-    return const Center(
-      child: SizedBox.square(dimension: 248, child: LivingInk()),
-    );
+    // No login ainda não há aura: os estilos se revezam.
+    return const SizedBox(height: 230, child: LivingInk());
   }
 }

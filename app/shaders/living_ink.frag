@@ -27,7 +27,7 @@ uniform vec4 uMood; // pesos (rosa, amarela, azul, nanquim); x < 0 = automático
 uniform float uPaper; // 1 papel claro, 0 tinta luminosa sobre fundo escuro
 uniform float uInk; // 0 só os fios (clone sem treino), 1 pintura inteira
 uniform float uSplash; // respingos extras (aprendendo)
-uniform float uBleed; // 1 ocupa a tela toda, 0 some antes da borda
+uniform float uHue; // gira a cor da aura (radianos)
 
 out vec4 fragColor;
 
@@ -125,18 +125,22 @@ void main() {
   float mn = min(uSize.x, uSize.y);
   vec2 p = (fc - .5 * uSize) / (.5 * mn);
   float px = 2. / mn;
-  // No disco de papel a pintura fica com margem; sangrando, usa tudo.
   vec2 pd = p;
-  float zoom = mix(1.13, 1., uBleed);
-  p *= zoom;
-  px *= zoom;
+  // A área pode ter qualquer proporção: A é meio lado em cada eixo.
+  vec2 A = uSize / mn;
   float t = uTime;
   float sd = uSeed;
   float en = clamp(uEnergy, 0., 1.);
 
   vec2 q = vec2(abs(p.x), p.y); // dobra de Rorschach
   vec2 s = abs(p); // dobra dupla (mandala)
-  float rr = length(p);
+  // Distância até a borda da área (0 no centro, 1 na borda), com contorno
+  // irregular que muda devagar: a tinta ocupa a forma que derem a ela, sem
+  // virar círculo nem bater em borda reta.
+  vec2 pn = p / A;
+  vec2 p2 = pn * pn;
+  float shape = (vn(vec3(s * 1.7 + uSeed, uTime * .03)) - .5) * .26;
+  float rr = sqrt(sqrt(p2.x * p2.x + p2.y * p2.y)) + shape;
   // Tremor de mão: nada é régua, todo traço sai um pouco torto.
   vec2 hj = (vec2(vn(vec3(s * 4.5, sd)), vn(vec3(s * 4.5 + 9., sd + 4.))) - .5) * .05;
   vec2 sh = s + hj;
@@ -153,7 +157,7 @@ void main() {
   float ink = clamp(uInk, 0., 1.);
 
   float tz = t * (.035 + .10 * en);
-  float edge = mix(1. - smoothstep(.84, .97, rr), 1., uBleed);
+  float edge = 1. - smoothstep(.86, 1.0, rr - shape * .6);
 
   // Papel.
   float grain = vn(vec3(fc * .9, 3.)) - .5;
@@ -184,7 +188,7 @@ void main() {
             mw.z * vec3(.10, .18, .50) + mw.w * vec3(.05, .05, .06);
   float washAmt = clamp((m.x * 1. + m.y * .92 + m.z * .46 + m.w * .56) * ink,
                         0., 1.);
-  float reach = mix(.60 + .12 * mw.y, .92, asym); // até onde a aguada vai
+  float reach = mix(.66 + .10 * mw.y, .94, asym); // até onde a aguada vai
   float echo = 0.;
 
   for (int j = 0; j < 3; j++) {
@@ -198,7 +202,7 @@ void main() {
     vec2 cj = j == 0 ? vec2(.26, .20) : (j == 1 ? vec2(.0, .0) : vec2(.12, .34));
     cj = cj * (.7 + .6 * asym) +
          .06 * vec2(sin(t * .05 + fj * 2. + sd), cos(t * .04 + fj + sd));
-    float r = length((wq - cj) * vec2(1., 1.12));
+    float r = length((wq - cj * A) / A * vec2(1., 1.06));
     float env = 1. - smoothstep(.05, reach * (.9 - .08 * fj), r);
     float f2 = f * 1.05 + env * .30 - .7 * smoothstep(reach - .22, reach + .06, rr);
     float th = mix(.98, .71, washAmt) + .025 * fj;
@@ -234,9 +238,10 @@ void main() {
   // traço nasce no alto e corre até as pontas, como pincel de verdade.
   if (m.y > .01) {
     float low = fbm2(vec3(s * 1.6 + sd, tz));
-    float er = length(vec2(sh.x, sh.y + .50)) + (low - .5) * .16;
+    vec2 sa = sh / A;
+    float er = length(vec2(sa.x, sa.y + .50)) + (low - .5) * .16;
     float R0 = 1.06 + .03 * sin(t * .21 + sd);
-    float along = s.x; // 0 no alto do arco, cresce para as pontas
+    float along = s.x / A.x; // 0 no alto do arco, cresce para as pontas
     float my = m.y * ink;
 
     // Amêndoa: largura irregular, carga de tinta que falha e volta.
@@ -278,7 +283,7 @@ void main() {
   // --- Hachura (nos quatro cantos, entre a amêndoa e a borda) --------------
   {
     vec2 lc = vec2(.47, .62) + .025 * vec2(sin(t * .13 + sd), cos(t * .17));
-    vec2 u = rot(-.62 + .10 * sin(t * .09 + sd)) * (s - lc);
+    vec2 u = rot(-.62 + .10 * sin(t * .09 + sd)) * (s - lc * A);
     float leaf = length(vec2(u.x, abs(u.y) + .34)) - .42;
     float inside = smoothstep(.0, -.025, leaf + (vn(vec3(u * 9., sd)) - .5) * .05);
     float row = floor(u.y * 24.);
@@ -306,7 +311,9 @@ void main() {
       float rad = (outer ? .60 : (i < 5 ? .33 : .80)) +
                   .035 * sin(t * .09 + fi * 1.7 + sd);
       vec2 er = vec2(cos(ang), sin(ang));
-      vec2 c = er * rad;
+      // Leva a roda para o formato da área.
+      vec2 e2 = er * er;
+      vec2 c = er * rad * A / sqrt(sqrt(e2.x * e2.x + e2.y * e2.y));
       float flip = (i == 1 || i == 3) ? -1. : 1.;
       // Cada recorte cai um pouco torto, como colado à mão.
       float tw = (h11(fi * 9.7 + sd) - .5) * 1.1 + .10 * sin(t * .05 + fi);
@@ -364,7 +371,9 @@ void main() {
         vec2 r1 = h22(id + k * 17.3 + sd);
         if (h21(id * 1.7 + k + sd) > dens) continue;
         vec2 c = id + .18 + .64 * r1;
-        float cr = length(c / G);
+        vec2 cn = c / G / A;
+        cn *= cn;
+        float cr = sqrt(sqrt(cn.x * cn.x + cn.y * cn.y));
         float zone = smoothstep(.36, .50, cr) * smoothstep(.92, .80, cr);
         float rad = (.05 + .26 * r1.x * r1.x * r1.y + .10 * kshare) *
                     smoothstep(0., .18, ph);
@@ -404,7 +413,7 @@ void main() {
         vec2 dir = vec2(cos(ang), sin(ang));
         float r0 = .10 + .30 * h11(fi + sd);
         float r1 = .50 + .42 * h11(fi * 2.7 + sd + 5.) + .08 * sin(t * .08 + fi * 3. + sd);
-        lines += smoothstep(1.1 * px, .3 * px, sdSeg(sk, dir * r0, dir * r1)) *
+        lines += smoothstep(1.1 * px, .3 * px, sdSeg(sk, dir * r0, dir * r1 * A.x)) *
                  kw * .85;
       }
     }
@@ -442,11 +451,14 @@ void main() {
   vec3 tint = mix(vec3(1.), hue, clamp(sat * 1.6, 0., 1.));
   tint = mix(tint, vec3(1.), .10 + .25 * smoothstep(1.2, 3., ami));
   float a = 1. - exp(-amx * 2.0);
+  // Cor da aura: gira o matiz da luz sem mexer no branco do nanquim.
+  float ch = cos(uHue);
+  float sh_ = sin(uHue);
+  vec3 kk = vec3(.57735);
+  tint = tint * ch + cross(kk, tint) * sh_ + kk * dot(kk, tint) * (1. - ch);
+  tint = clamp(tint, 0., 1.);
   vec4 dark = vec4(tint * a, a);
-  // Sem sangrar, o papel é um disco de borda rasgada.
-  float deckle = (vn(vec3(pd * 9., 5.)) - .5) * .018 +
-                 (vn(vec3(pd * 40., 6.)) - .5) * .006;
-  float pa = mix(smoothstep(.992, .992 - 2.5 * px, length(pd) + deckle), 1., uBleed);
+  float pa = 1.;
   vec4 light = vec4(col * pa, pa);
   fragColor = mix(dark, light, uPaper);
 }

@@ -5,8 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 /// Tinta viva: a pintura de Rorschach do Multua, desenhada a cada quadro por
 /// um shader (shaders/living_ink.frag). Nada aqui é imagem pronta: aguadas,
-/// faixas, hachuras, recortes, gotas, fios e respingos são camadas que
-/// convivem no mesmo papel e mudam sem parar, cada pessoa com a sua semente.
+/// faixas, hachuras, recortes, gotas, fios e respingos são camadas que mudam
+/// sem parar. A pintura ocupa a área que o widget receber, de qualquer
+/// proporção, e cada pessoa tem a sua semente.
 class LivingInk extends StatefulWidget {
   const LivingInk({
     super.key,
@@ -15,7 +16,7 @@ class LivingInk extends StatefulWidget {
     this.ink = 1,
     this.splash = 0,
     this.paper = false,
-    this.bleed = false,
+    this.hue = 0,
     this.mood,
   });
 
@@ -34,8 +35,8 @@ class LivingInk extends StatefulWidget {
   /// Papel claro (true) ou tinta luminosa sobre o fundo escuro (false).
   final bool paper;
 
-  /// Ocupa o retângulo inteiro em vez de um disco de papel.
-  final bool bleed;
+  /// Giro de cor da aura, em voltas (0 a 1).
+  final double hue;
 
   /// Pesos fixos dos humores (rosa, amarela, azul, nanquim). Sem isso, eles se
   /// revezam sozinhos.
@@ -120,7 +121,7 @@ class _InkPainter extends CustomPainter {
       ..setFloat(9, w.paper ? 1 : 0)
       ..setFloat(10, w.ink)
       ..setFloat(11, w.splash)
-      ..setFloat(12, w.bleed ? 1 : 0);
+      ..setFloat(12, w.hue * 6.2831853);
     canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }
 
