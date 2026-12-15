@@ -60,7 +60,15 @@ class Absorber extends ChangeNotifier {
     for (final id in ['whatsapp_mac', 'imessage_mac']) {
       if (enabled(id)) await syncMessages(id);
     }
-    if (enabled('photos') && (state?.byId('face_scan')?.media ?? 0) > 0) {
+    // Fotos no máximo uma vez por dia: conferir rostos acorda a GPU na nuvem, e cada
+    // partida custa ~2 min carregando mais até 15 min ociosa.
+    const photosKey = 'absorb.photos.lastPassive';
+    final last = api.prefs.getInt(photosKey) ?? 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (enabled('photos') &&
+        (state?.byId('face_scan')?.media ?? 0) > 0 &&
+        now - last > const Duration(hours: 24).inMilliseconds) {
+      await api.prefs.setInt(photosKey, now);
       await scanPhotos(pages: 2);
     }
   }

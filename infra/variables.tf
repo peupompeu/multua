@@ -203,6 +203,18 @@ variable "inference_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "inference_cpu" {
+  description = "CPUs da instância de inferência (L4). Mínimo 4; o custo conta o tempo ocioso também."
+  type        = string
+  default     = "4"
+}
+
+variable "inference_memory" {
+  description = "Memória da instância de inferência (L4). Mínimo 16Gi."
+  type        = string
+  default     = "16Gi"
+}
+
 variable "live_tts_model" {
   description = "Voz clonada da ligação na GPU. O 1.7B copia melhor a entonação; o 0.6B responde um pouco antes."
   type        = string

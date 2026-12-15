@@ -96,7 +96,13 @@ class _ShellState extends State<Shell> {
     } catch (_) {}
   }
 
-  void go(Section s) => setState(() => _section = s);
+  void go(Section s) {
+    // Telas com voz: acorda a GPU agora para a ligação não esperar a partida a frio.
+    if (const {Section.chat, Section.train, Section.studio}.contains(s)) {
+      widget.api.warm();
+    }
+    setState(() => _section = s);
+  }
 
   PresenceState get _presence {
     if (_busy) return PresenceState.thinking;

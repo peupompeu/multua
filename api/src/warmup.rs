@@ -1,9 +1,10 @@
-//! Acorda os modelos quando alguém entra no app.
+//! Acorda os modelos quando alguém vai precisar de voz.
 //!
 //! Na nuvem tudo escala a zero: sem uso, a GPU desliga e não cobra nada. O preço é a partida a frio
-//! (20 a 60 s para subir o contêiner e carregar o modelo). Para a pessoa não sentir isso na primeira
-//! ligação, o login e a abertura do app (`/me`) cutucam o serviço de inferência e o servidor de texto
-//! em segundo plano. Ao subir, a inferência carrega sozinha os modelos de `WARM_MODELS`.
+//! (~2 min para subir o contêiner e carregar a voz clonada). Cada partida também custa: a GPU fica
+//! até 15 min ociosa antes de desligar. Por isso só o cadastro (a conversa de apresentação é falada)
+//! e `POST /warm` acordam a GPU; o app chama `/warm` ao abrir uma tela com voz, não no login nem no
+//! `/me`. Ao subir, a inferência carrega sozinha os modelos de `WARM_MODELS`.
 //!
 //! Os pedidos vão em segundo plano, nunca atrasam a resposta, e saem no máximo uma vez a cada
 //! `WARM_INTERVAL` por processo, para não gerar tráfego à toa enquanto a pessoa usa o app.

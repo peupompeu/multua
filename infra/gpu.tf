@@ -159,9 +159,11 @@ resource "google_cloud_run_v2_service" "inference" {
         mount_path = "/models"
       }
       resources {
+        # Cobrado pelo tempo todo da instância, inclusive ociosa: o mínimo da L4 (4 CPU, 16 GiB)
+        # custa ~26% menos por hora que 8 CPU e 32 GiB.
         limits = {
-          cpu              = "8"
-          memory           = "32Gi"
+          cpu              = var.inference_cpu
+          memory           = var.inference_memory
           "nvidia.com/gpu" = "1"
         }
         cpu_idle          = false
