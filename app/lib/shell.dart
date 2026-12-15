@@ -174,14 +174,42 @@ class _ShellState extends State<Shell> {
         Section.chat,
         Section.approvals,
         Section.channels,
+      ];
+      // O que não cabe na barra fica em "Mais".
+      const more = [
+        Section.train,
+        Section.studio,
+        Section.privacy,
         Section.settings,
       ];
-      final idx = mobile.indexOf(_section);
+      final idx = more.contains(_section)
+          ? mobile.length
+          : mobile.indexOf(_section);
       return Scaffold(
         body: SafeArea(child: content),
         bottomNavigationBar: NavigationBar(
           selectedIndex: idx < 0 ? 0 : idx,
-          onDestinationSelected: (i) => go(mobile[i]),
+          onDestinationSelected: (i) async {
+            if (i < mobile.length) return go(mobile[i]);
+            final s = await showModalBottomSheet<Section>(
+              context: context,
+              builder: (ctx) => SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final s in more)
+                      ListTile(
+                        leading: Icon(s.icon),
+                        title: Text(s.label),
+                        selected: s == _section,
+                        onTap: () => Navigator.pop(ctx, s),
+                      ),
+                  ],
+                ),
+              ),
+            );
+            if (s != null) go(s);
+          },
           destinations: [
             for (final s in mobile)
               NavigationDestination(
@@ -192,6 +220,10 @@ class _ShellState extends State<Shell> {
                 ),
                 label: s.label,
               ),
+            const NavigationDestination(
+              icon: Icon(Icons.more_horiz),
+              label: 'Mais',
+            ),
           ],
         ),
       );
