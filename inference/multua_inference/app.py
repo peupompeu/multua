@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -334,10 +335,56 @@ async def voice_speakers(body: SpeakersIn) -> dict:
             if r["mixed"]:
                 r["own_wav_b64"] = b64(Audio(speakers.cut(a, r["own"]), 24000).wav_bytes())
             r.pop("own")
+            r["snr_db"] = speakers.snr_db(a)
         return out
 
     try:
         return {"clips": await run_in_threadpool(run)}
+    except NotImplementedError as e:
+        raise HTTPException(503, str(e)) from e
+
+
+class EvaluateIn(BaseModel):
+    clips_b64: list[str] = Field(min_length=1, max_length=48)
+    # Posições em clips_b64: os trechos de cada perfil e os da régua (a voz real).
+    profiles: list[list[int]] = Field(min_length=1, max_length=4)
+    ruler: list[int] = Field(min_length=1, max_length=16)
+
+
+# Frases fixas, para a nota de um perfil poder ser comparada com a de outro.
+EVAL_SENTENCES = [
+    "Oi, tudo bem? Hoje eu acordei cedo e fui resolver umas coisas.",
+    "Acho que isso não faz muito sentido, vamos conversar melhor depois.",
+    "Você topa marcar um café amanhã de tarde?",
+]
+
+
+@app.post("/v1/voice/evaluate", dependencies=[Depends(auth)])
+async def voice_evaluate(body: EvaluateIn) -> dict:
+    """Fala as mesmas frases com cada perfil e diz quanto cada um se parece com a
+    voz real (0 a 1; gravações da própria pessoa ficam entre 0,7 e 0,87)."""
+    LAST_USE[0] = time.time()
+    if any(not p for p in body.profiles) or any(not 0 <= i < len(body.clips_b64) for p in [*body.profiles, body.ruler] for i in p):
+        raise HTTPException(422, "posição fora da lista de trechos")
+
+    def run() -> list[float]:
+        bg = _background()
+        clips = [decode_audio(b) for b in body.clips_b64]
+        ruler = speakers.centroid(live.speaker_embedding, bg, [_at_24k(clips[i]) for i in body.ruler])
+        scores = []
+        for p in body.profiles:
+            key = f"avaliacao:{uuid.uuid4()}"
+            try:
+                live.remember_clips(key, [(clips[i], None) for i in p[:3]])
+                live.remember_profile(key, [clips[i] for i in p])
+                said = [_at_24k(live.say(key, s)) for s in EVAL_SENTENCES]
+            finally:
+                live.forget(key)
+            scores.append(float(np.mean([speakers.centroid(live.speaker_embedding, bg, [a]) @ ruler for a in said])))
+        return scores
+
+    try:
+        return {"scores": await run_in_threadpool(run)}
     except NotImplementedError as e:
         raise HTTPException(503, str(e)) from e
 

@@ -382,6 +382,22 @@ impl Inference {
         let v: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
         Ok(v["clips"].as_array().cloned().unwrap_or_default())
     }
+
+    /// Semelhança da voz gerada por cada perfil com a voz real (`ruler`). Os grupos
+    /// são posições em `clips`.
+    pub async fn voice_evaluate(&self, clips: &[Vec<u8>], profiles: &[Vec<usize>], ruler: &[usize]) -> anyhow::Result<Vec<f64>> {
+        use base64::Engine;
+        let clips: Vec<String> = clips.iter().map(|a| base64::engine::general_purpose::STANDARD.encode(a)).collect();
+        let mut req = self
+            .http
+            .post(format!("{}/v1/voice/evaluate", self.base_url))
+            .json(&serde_json::json!({ "clips_b64": clips, "profiles": profiles, "ruler": ruler }));
+        if let Some(t) = &self.token {
+            req = req.bearer_auth(t);
+        }
+        let v: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
+        Ok(v["scores"].as_array().map(|s| s.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default())
+    }
 }
 
 #[cfg(test)]

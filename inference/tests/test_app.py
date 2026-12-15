@@ -275,3 +275,32 @@ def test_live_profile_averages_speaker_embeddings(tmp_path):
     # Timbres 1, 3 e o do trecho (2): a média fica no meio, com o tamanho médio.
     assert torch.allclose(prompt[0].ref_spk_embedding, torch.full((4,), 2.0), atol=0.1)
     assert live._profile_prompt(Fast(), "k", tmp_path / "x.wav") is prompt
+
+
+def test_snr_tells_clean_speech_from_noise():
+    from multua_inference import speakers
+
+    # Fala com pausas: metade do tempo em silêncio.
+    speech = np.concatenate([_tone(200, 1), np.zeros(24000, dtype=np.float32)] * 2)
+    noise = np.random.default_rng(0).normal(0, 0.05, len(speech)).astype(np.float32)
+    assert speakers.snr_db(speech + noise / 100) > 20
+    assert speakers.snr_db(speech + noise) < 20
+
+
+def test_evaluate_prefers_the_profile_closer_to_the_real_voice(monkeypatch):
+    import multua_inference.app as appmod
+    from multua_inference.backends import Audio
+
+    monkeypatch.setattr(appmod.live, "speaker_embedding", _fake_embed)
+    monkeypatch.setattr(appmod, "_BACKGROUND", [np.array([0.5, 0.5, 1.0])])
+    # A "voz gerada" é o primeiro trecho do perfil.
+    monkeypatch.setattr(appmod.live, "say", lambda key, text: Audio(appmod.live._profiles[key][0], 24000))
+    wav = lambda a: base64.b64encode(Audio(a, 24000).wav_bytes()).decode()  # noqa: E731
+    clips = [wav(_tone(600, 3)), wav(_tone(200, 3)), wav(_tone(200, 4))]
+    before = len(appmod.live._voices)
+    r = client.post("/v1/voice/evaluate", json={"clips_b64": clips, "profiles": [[0], [1]], "ruler": [2]})
+    assert r.status_code == 200, r.text
+    worse, better = r.json()["scores"]
+    assert better > 0.9 > worse
+    assert len(appmod.live._voices) == before
+    assert client.post("/v1/voice/evaluate", json={"clips_b64": clips, "profiles": [[9]], "ruler": [2]}).status_code == 422

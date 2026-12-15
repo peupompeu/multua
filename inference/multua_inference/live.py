@@ -163,6 +163,14 @@ class LiveVoice:
             else:
                 self._profiles.pop(key, None)
 
+    def forget(self, key: str) -> None:
+        with self._lock:
+            gone = self._voices.pop(key, None)
+            if gone is not None:
+                gone[2].unlink(missing_ok=True)
+            self._profiles.pop(key, None)
+            self._prompts.pop(key, None)
+
     # Síntese ----------------------------------------------------------------
 
     def load(self) -> None:
