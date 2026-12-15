@@ -2,11 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 import 'widgets/ink_blot.dart';
-import 'widgets/kaleidoscope.dart';
 import 'widgets/presence.dart';
 import 'widgets/ui.dart';
-import 'widgets/living_ink.dart';
-import 'widgets/watercolor.dart';
+import 'widgets/tinta.dart';
 
 /// Galeria da linguagem Rorschach, para ver os elementos sem login:
 ///   flutter run -t lib/gallery_main.dart
@@ -24,7 +22,13 @@ class _Gallery extends StatelessWidget {
       home: Scaffold(
         body: Stack(
           children: [
-            const Positioned.fill(child: KaleidoField(opacity: 0.3)),
+            const Positioned.fill(
+              child: Tinta(
+                look: TintaLook(zoom: 2.2, opacity: 0.22),
+                pixelRatio: 1,
+                fps: 30,
+              ),
+            ),
             ListView(
               padding: const EdgeInsets.fromLTRB(48, 48, 48, 64),
               children: [
@@ -39,7 +43,8 @@ class _Gallery extends StatelessWidget {
                 const SizedBox(height: 10),
                 const Text(
                   'A tinta dobrada ao meio: um lado é você, o outro é o clone. '
-                  'Espelhada em fatias vira caleidoscópio; dentro de si mesma, fractal.',
+                  'Aquarela, papel recortado e nanquim convivem na mesma dobra '
+                  'e mudam o tempo todo.',
                   style: MultuaType.lead,
                 ),
                 const SizedBox(height: 36),
@@ -51,8 +56,8 @@ class _Gallery extends StatelessWidget {
                   children: [
                     for (final (s, label) in const [
                       (PresenceState.idle, 'pronto'),
-                      (PresenceState.thinking, 'pensando · caleidoscópio'),
-                      (PresenceState.learning, 'aprendendo · fractal'),
+                      (PresenceState.thinking, 'pensando · teia fractal'),
+                      (PresenceState.learning, 'aprendendo · tinta se espalha'),
                       (PresenceState.empty, 'em formação'),
                     ])
                       Column(
@@ -79,13 +84,25 @@ class _Gallery extends StatelessWidget {
                   spacing: 20,
                   runSpacing: 20,
                   children: [
-                    for (final f in InkFamily.values)
+                    for (final (label, a, p, n) in const [
+                      ('aquarela', 1.0, 0.0, 0.0),
+                      ('papel', 0.12, 1.0, 0.0),
+                      ('nanquim', 0.12, 0.0, 1.0),
+                    ])
                       Column(
                         children: [
-                          LivingInk(seed: 1, size: 300, focus: f),
+                          Tinta(
+                            size: 300,
+                            look: TintaLook(
+                              style: TintaStyle.ambar,
+                              aquarela: a,
+                              papel: p,
+                              nanquim: n,
+                            ),
+                          ),
                           const SizedBox(height: 6),
                           Text(
-                            f.name,
+                            label,
                             style: const TextStyle(
                               color: MultuaColors.dim,
                               fontSize: 11,
@@ -98,39 +115,45 @@ class _Gallery extends StatelessWidget {
                 const SizedBox(height: 28),
                 const Eyebrow('JUNTAS, MUDANDO O TEMPO TODO'),
                 const SizedBox(height: 16),
-                const LivingInk(
-                  seed: 1,
-                  size: 520,
-                  period: Duration(seconds: 30),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Tinta(size: 520, look: TintaLook(zoom: 1.6)),
+                ),
+                const SizedBox(height: 28),
+                const Eyebrow('UMA PERSONALIDADE POR REFERÊNCIA'),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 16,
+                  children: [
+                    for (final st in TintaStyle.values)
+                      Column(
+                        children: [
+                          Tinta(
+                            size: 200,
+                            look: TintaLook(
+                              seed: 100 + st.index * 37,
+                              style: st,
+                              zoom: 1.4,
+                              disc: true,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            st.name,
+                            style: const TextStyle(
+                              color: MultuaColors.dim,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 28),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Panel(
-                        child: Column(
-                          children: [
-                            const Eyebrow('FRACTAL'),
-                            const SizedBox(height: 12),
-                            InkPattern(seed: blotSeed('pedro'), size: 260),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Panel(
-                        child: Column(
-                          children: [
-                            const Eyebrow('CALEIDOSCÓPIO'),
-                            const SizedBox(height: 12),
-                            InkPattern(seed: 4, size: 260, kaleidoscope: true),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
                     const Expanded(
                       child: Panel(
                         child: EmptyNote(

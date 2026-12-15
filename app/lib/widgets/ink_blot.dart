@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
+import 'tinta.dart';
 
 /// Linguagem Rorschach do Multua.
 ///
@@ -436,20 +437,24 @@ class _InkBlotState extends State<InkBlot> with SingleTickerProviderStateMixin {
   }
 }
 
-/// A marca do Multua: a mancha do ícone do app.
+/// A marca do Multua: a mancha do ícone do app, viva. Enquanto o shader não
+/// carrega (ou sem suporte), mostra a imagem do ícone.
 class MultuaMark extends StatelessWidget {
   const MultuaMark({super.key, this.size = 56});
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    return Image.asset(
-      'assets/brand/blot.png',
-      width: size,
-      height: size,
-      filterQuality: FilterQuality.medium,
-      // Sem o arquivo (testes antigos), cai para a mancha desenhada.
-      errorBuilder: (_, _, _) => InkBlot(seed: 22, size: size),
+    return Tinta(
+      size: size,
+      look: Tinta.markLook,
+      fallback: Image.asset(
+        'assets/brand/blot.png',
+        width: size,
+        height: size,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => InkBlot(seed: Tinta.brandSeed, size: size),
+      ),
     );
   }
 }
