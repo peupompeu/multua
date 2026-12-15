@@ -13,7 +13,7 @@ ENV PATH=/venv/bin:$PATH
 WORKDIR /srv
 # Dependências antes do código: mudar o Python não reinstala o torch (vários GB).
 COPY pyproject.toml ./
-RUN mkdir multua_inference && touch multua_inference/__init__.py
+RUN mkdir -p multua_inference/handwriting && touch multua_inference/__init__.py multua_inference/handwriting/__init__.py
 # WITH_MODELS=0 gera uma imagem leve só com o backend stub (desenvolvimento).
 ARG WITH_MODELS=1
 RUN if [ "$WITH_MODELS" = "1" ]; then \
