@@ -1,3 +1,5 @@
+import 'aura.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -72,6 +74,7 @@ class _ShellState extends State<Shell> {
     super.initState();
     // Cada pessoa tem a sua mancha, estável entre aparelhos.
     ClonePresence.personalSeed = blotSeed(widget.clone.id);
+    Aura.load(widget.clone.id, ClonePresence.personalSeed);
     _absorber.addListener(_onAbsorb);
     _refreshBadge();
     _poll = Timer.periodic(const Duration(seconds: 30), (_) => _refreshBadge());
@@ -153,6 +156,7 @@ class _ShellState extends State<Shell> {
         user: widget.user,
         onLogout: widget.onLogout,
         onWhere: widget.onWhere,
+        cloneId: widget.clone.id,
       ),
     };
   }
