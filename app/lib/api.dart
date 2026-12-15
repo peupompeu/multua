@@ -246,11 +246,12 @@ class Api {
   Future<({int rate, Stream<Uint8List> chunks})> liveStream(
     String text, {
     String? voice,
+    Duration timeout = const Duration(seconds: 30),
   }) async {
     final req = http.Request('POST', Uri.parse('$apiUrl/clone/live/stream'))
       ..headers.addAll({..._headers, 'Content-Type': 'application/json'})
       ..body = jsonEncode({'text': text, 'voice': ?voice});
-    final res = await _http.send(req).timeout(const Duration(seconds: 30));
+    final res = await _http.send(req).timeout(timeout);
     if (res.statusCode >= 400) {
       throw ApiException(
         res.statusCode,

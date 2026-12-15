@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +11,20 @@ import '../native/native.dart';
 import '../theme.dart';
 import '../widgets/presence.dart';
 
-enum _Phase { connecting, listening, thinking, speaking, error }
+enum _Phase { connecting, ringing, listening, thinking, speaking, error }
+
+/// Toque de chamada (425 Hz, como o telefone no Brasil): 1 s de tom, PCM 16 bits.
+final Uint8List _ringTone = () {
+  const rate = 24000;
+  final out = ByteData(rate * 2);
+  for (var i = 0; i < rate; i++) {
+    final t = i / rate;
+    final fade = math.min(1.0, math.min(t, 1 - t) * 50);
+    final v = math.sin(2 * math.pi * 425 * t) * 0.25 * fade;
+    out.setInt16(i * 2, (v * 32767).round(), Endian.little);
+  }
+  return out.buffer.asUint8List();
+}();
 
 /// Pedido extra ao modelo quando a conversa é falada.
 const _voiceRules =
@@ -157,6 +171,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         const Duration(milliseconds: 120),
         (_) => _check(),
       );
+      if (!_useLocal && _ownVoice) await _ring();
       _set(() => _phase = _Phase.listening);
     } catch (e) {
       _set(() {
@@ -166,6 +181,59 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
             : 'não consegui abrir o microfone: $e';
       });
     }
+  }
+
+  /// Chama como um telefone até a voz estar pronta: a primeira frase ("Alô?")
+  /// só sai quando o modelo de voz já carregou, o que pode levar uns minutos.
+  Future<void> _ring() async {
+    _set(() => _phase = _Phase.ringing);
+    var ringing = true;
+    () async {
+      while (ringing && !_closed) {
+        await _audio.playPcm(_ringTone, 24000);
+        for (var i = 0; i < 40 && ringing && !_closed; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+    }();
+    Uint8List? hello;
+    int rate = 24000;
+    try {
+      final voice = await widget.api.liveStream(
+        'Alô?',
+        voice: widget.voice?.id,
+        timeout: const Duration(minutes: 4),
+      );
+      rate = voice.rate;
+      final b = BytesBuilder(copy: false);
+      await for (final c in voice.chunks) {
+        b.add(c);
+      }
+      hello = b.takeBytes();
+    } on ApiException catch (e) {
+      _ownVoice = false;
+      _voiceNote = 'Usando a voz do Multua: ${e.message}.';
+    } catch (_) {
+      _ownVoice = false;
+      _voiceNote = 'Sua voz não respondeu; usando a voz do Multua.';
+    }
+    ringing = false;
+    await _audio.stopPlaying();
+    if (_closed) return;
+    if (hello != null && hello.length > 1) {
+      _set(() {
+        _phase = _Phase.speaking;
+        _caption = 'Alô?';
+      });
+      await _audio.playPcm(
+        hello.length.isOdd ? hello.sublist(0, hello.length - 1) : hello,
+        rate,
+      );
+      _set(() => _caption = '');
+    }
+    // O que o microfone pegou durante o toque não é fala da pessoa.
+    await _audio.next();
+    _voiceStart = null;
   }
 
   // Ouvir ----------------------------------------------------------------------
@@ -458,6 +526,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
   Widget build(BuildContext context) {
     final status = switch (_phase) {
       _Phase.connecting => 'ligando',
+      _Phase.ringing => 'chamando',
       _Phase.listening when _muted => 'microfone desligado',
       _Phase.listening => _heard.isEmpty ? 'pode falar' : 'ouvindo você',
       _Phase.thinking => 'pensando',
@@ -465,7 +534,9 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
       _Phase.error => 'não deu para ligar',
     };
     final presence = switch (_phase) {
-      _Phase.thinking || _Phase.connecting => PresenceState.thinking,
+      _Phase.thinking ||
+      _Phase.connecting ||
+      _Phase.ringing => PresenceState.thinking,
       _Phase.speaking => PresenceState.learning,
       _Phase.error => PresenceState.empty,
       _Phase.listening => PresenceState.idle,
