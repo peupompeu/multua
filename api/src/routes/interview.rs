@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn fallback_walks_topics_then_closes() {
         assert!(fallback(1).contains(TOPICS[1].1));
-        assert!(fallback(TURNS).contains("pronto"));
+        assert!(fallback(TURNS).contains("pronta"));
     }
 
     #[test]
