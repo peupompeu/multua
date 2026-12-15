@@ -255,10 +255,12 @@ if [ "$INFERENCE_PROVIDER" = "modal" ]; then
   fi
   MODAL="$MODAL_VENV/bin/modal"
   # Arquivo temporário só legível por você, para o token não aparecer na lista de processos.
-  TOKEN_ENV="$(umask 077 && mktemp)"
-  printf 'INFERENCE_TOKEN=%s\n' "$INFERENCE_TOKEN" >"$TOKEN_ENV"
-  "$MODAL" secret create "multua-${ENVIRONMENT}-inference" --force --from-dotenv "$TOKEN_ENV" >/dev/null
-  rm -f "$TOKEN_ENV"
+  # JSON e não .env: o --from-dotenv do Modal pede o python-dotenv, que o CLI não instala.
+  TOKEN_JSON="$(umask 077 && mktemp)"
+  INFERENCE_TOKEN="$INFERENCE_TOKEN" python3 -c 'import json, os; print(json.dumps({"INFERENCE_TOKEN": os.environ["INFERENCE_TOKEN"]}))' >"$TOKEN_JSON"
+  "$MODAL" secret create "multua-${ENVIRONMENT}-inference" --force --from-json "$TOKEN_JSON" >/dev/null \
+    || { rm -f "$TOKEN_JSON"; die "não consegui gravar o segredo multua-${ENVIRONMENT}-inference no Modal"; }
+  rm -f "$TOKEN_JSON"
   DEPLOY_LOG="$(mktemp)"
   (cd "$ROOT" && MULTUA_ENV="$ENVIRONMENT" \
     MODAL_GPU="$MODAL_GPU" \
