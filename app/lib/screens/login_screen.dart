@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../theme.dart';
 import '../widgets/ink_blot.dart';
-import '../widgets/kaleidoscope.dart';
+import '../widgets/living_ink.dart';
 import '../widgets/where_picker.dart';
 import 'forgot_password_screen.dart';
 
@@ -79,7 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          const Positioned.fill(child: KaleidoField()),
+          const Positioned.fill(child: LivingInk(opacity: 0.55)),
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(

@@ -1,10 +1,13 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import 'ink_blot.dart';
 import 'kaleidoscope.dart';
+import 'living_ink.dart';
+import 'watercolor.dart';
 
 /// Estado do clone, que muda o comportamento da presença.
 enum PresenceState { idle, thinking, learning, empty }
@@ -52,6 +55,7 @@ class _ClonePresenceState extends State<ClonePresence>
 
   late int _genomeSeed = _seed;
   late BlotGenome _genome = BlotGenome(_genomeSeed);
+  late LivingInkGenome _ink = LivingInkGenome(_genomeSeed);
 
   int get _seed => widget.seed ?? ClonePresence.personalSeed;
 
@@ -68,6 +72,7 @@ class _ClonePresenceState extends State<ClonePresence>
     if (_genomeSeed != _seed) {
       _genomeSeed = _seed;
       _genome = BlotGenome(_genomeSeed);
+      _ink = LivingInkGenome(_genomeSeed);
     }
     if (old.state != widget.state) {
       _energy.animateTo(_target, curve: Motion.emphasized);
@@ -95,6 +100,7 @@ class _ClonePresenceState extends State<ClonePresence>
               learning: widget.state == PresenceState.learning,
               empty: widget.state == PresenceState.empty,
               genome: _genome,
+              ink: _ink,
             ),
           ),
         ),
@@ -110,10 +116,12 @@ class _PresencePainter extends CustomPainter {
     required this.learning,
     required this.empty,
     required this.genome,
+    this.ink,
   });
   final double t, energy;
   final bool learning, empty;
   final BlotGenome genome;
+  final LivingInkGenome? ink;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -156,6 +164,13 @@ class _PresencePainter extends CustomPainter {
       }
     }
 
+    final g = ink;
+    if (g != null && !empty) {
+      _paintInk(canvas, c, r, g);
+      return;
+    }
+
+    // Sem a aquarela carregada (ou em formação): a mancha em vetor.
     // Pensando: a mancha da pessoa vira caleidoscópio em volta do núcleo.
     final kal = ((energy - 0.4) / 0.6).clamp(0.0, 1.0);
     if (kal > 0 && !empty) {
@@ -211,11 +226,41 @@ class _PresencePainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// A tinta viva da pessoa: os elementos das três famílias (âmbar, azul e
+  /// nanquim) convivem e se revezam num ciclo lento de 90 s, igual em todas
+  /// as telas. Pensando, a composição se agita e vira caleidoscópio em volta;
+  /// aprendendo, ganha cópias menores de si (fractal).
+  void _paintInk(Canvas canvas, Offset c, double r, LivingInkGenome g) {
+    final slow = (DateTime.now().millisecondsSinceEpoch % 90000) / 90000;
+    final kal = ((energy - 0.4) / 0.6).clamp(0.0, 1.0);
+    final side = r * (learning ? 1.0 : 1.5);
+    final base = side.clamp(80.0, 260.0);
+    final rec = ui.PictureRecorder();
+    paintLivingInk(Canvas(rec), g, base, t: slow, energy: energy);
+    final pic = rec.endRecording();
+    if (kal > 0) {
+      canvas.saveLayer(
+        null,
+        Paint()..color = Color.fromRGBO(0, 0, 0, 0.7 * kal),
+      );
+      paintPictureKaleidoscope(canvas, pic, base, c, r * 0.98, t: t * 0.5);
+      canvas.restore();
+    }
+    final rect = Rect.fromCenter(center: c, width: side, height: side);
+    canvas.save();
+    // Recorte redondo e suave: a composição vive dentro de um disco.
+    canvas.clipPath(Path()..addOval(rect.deflate(side * 0.02)));
+    paintPictureFractal(canvas, pic, base, rect, depth: learning ? 1 : 0, t: t);
+    canvas.restore();
+    pic.dispose();
+  }
+
   @override
   bool shouldRepaint(_PresencePainter old) =>
       old.t != t ||
       old.energy != energy ||
       old.learning != learning ||
       old.empty != empty ||
-      old.genome != genome;
+      old.genome != genome ||
+      old.ink != ink;
 }

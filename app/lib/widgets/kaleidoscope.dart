@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import 'ink_blot.dart';
+import 'watercolor.dart';
 
 /// Caleidoscópio e fractais, as duas extensões da mancha de Rorschach.
 ///
@@ -118,11 +119,13 @@ void paintKaleidoscope(
   }
 }
 
-/// Fundo de caleidoscópio em linhas finas, girando devagar. Usado no login.
+/// Fundo de caleidoscópio vivo: a aquarela da marca (rosa e azul) desenhada a
+/// cada quadro, repetida em fatias espelhadas que giram devagar, com um
+/// caleidoscópio menor girando ao contrário no meio. Usado no login.
 class KaleidoField extends StatefulWidget {
-  const KaleidoField({super.key, this.seed = 22, this.slices = 10});
+  const KaleidoField({super.key, this.opacity = 0.4, this.seed = 1});
+  final double opacity;
   final int seed;
-  final int slices;
 
   @override
   State<KaleidoField> createState() => _KaleidoFieldState();
@@ -130,22 +133,14 @@ class KaleidoField extends StatefulWidget {
 
 class _KaleidoFieldState extends State<KaleidoField>
     with SingleTickerProviderStateMixin {
-  static const _base = 200.0;
   late final AnimationController _loop = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 90),
+    duration: const Duration(seconds: 80),
   )..repeat();
-  late BlotGenome _g = BlotGenome(widget.seed);
-  late Path _path = blotPath(_g, _base, grid: 72);
-
-  @override
-  void didUpdateWidget(KaleidoField old) {
-    super.didUpdateWidget(old);
-    if (old.seed != widget.seed) {
-      _g = BlotGenome(widget.seed);
-      _path = blotPath(_g, _base, grid: 72);
-    }
-  }
+  late final WatercolorGenome _g = WatercolorGenome(
+    widget.seed,
+    style: InkStyle.aquarela,
+  );
 
   @override
   void dispose() {
@@ -159,12 +154,8 @@ class _KaleidoFieldState extends State<KaleidoField>
       child: AnimatedBuilder(
         animation: _loop,
         builder: (_, _) => CustomPaint(
-          painter: _KaleidoPainter(
-            path: _path,
-            t: _loop.value,
-            slices: widget.slices,
-          ),
           size: Size.infinite,
+          painter: _KaleidoPainter(_g, _loop.value, widget.opacity),
         ),
       ),
     );
@@ -172,40 +163,31 @@ class _KaleidoFieldState extends State<KaleidoField>
 }
 
 class _KaleidoPainter extends CustomPainter {
-  _KaleidoPainter({required this.path, required this.t, required this.slices});
-  final Path path;
-  final double t;
-  final int slices;
+  _KaleidoPainter(this.g, this.t, this.opacity);
+  final WatercolorGenome g;
+  final double t, opacity;
 
   @override
   void paint(Canvas canvas, Size size) {
+    const base = 240.0;
+    final pic = recordWatercolor(g, base, t: (t * 6) % 1, opacity: opacity);
     final c = size.center(Offset.zero);
-    final r = size.shortestSide * 0.48;
-    // Camadas em escalas diferentes (razão 1/2): o caleidoscópio vira um
-    // fractal de si mesmo, do centro para fora.
-    for (final (scale, alpha, dir) in const [
-      (2.0, 0.08, -1.0),
-      (1.0, 0.16, 1.0),
-      (0.5, 0.13, -1.0),
-      (0.25, 0.10, 1.0),
-    ]) {
-      paintKaleidoscope(
-        canvas,
-        c,
-        r * scale,
-        path,
-        _KaleidoFieldState._base,
-        slices: slices,
-        t: (t * dir) % 1,
-        stroke: MultuaColors.white.withValues(alpha: alpha),
-        fill: MultuaColors.white.withValues(alpha: alpha * 0.12),
-        blotScale: 0.42,
-      );
-    }
+    final r = size.shortestSide * 0.62;
+    paintPictureKaleidoscope(canvas, pic, base, c, r, slices: 10, t: t);
+    paintPictureKaleidoscope(
+      canvas,
+      pic,
+      base,
+      c,
+      r * 0.45,
+      slices: 8,
+      t: -t * 2,
+    );
+    pic.dispose();
   }
 
   @override
-  bool shouldRepaint(_KaleidoPainter old) => old.t != t || old.path != path;
+  bool shouldRepaint(_KaleidoPainter old) => old.t != t;
 }
 
 /// Mancha fractal estática: a mancha com cópias de si mesma nos respingos.
