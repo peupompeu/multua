@@ -23,6 +23,7 @@ pub struct SayBody {
 }
 
 /// Trecho de voz candidato a referência.
+#[derive(Clone)]
 pub struct Clip {
     pub id: Uuid,
     pub data: Vec<u8>,
@@ -88,10 +89,9 @@ pub fn clip_score(c: &Clip) -> f32 {
     s
 }
 
-/// Escolhe até 3 trechos variados (somando até ~10 s) para a referência: mais que
-/// isso deixa cada frase mais lenta que a fala no MacBook Air (medido).
-pub fn pick_clips(mut clips: Vec<Clip>) -> Vec<Clip> {
-    // Se a pessoa marcou trechos, a voz sai só deles; os desmarcados nunca entram.
+/// Os trechos que podem formar a voz: se a pessoa marcou algum, só os marcados; os
+/// desmarcados e os de outra pessoa nunca entram.
+fn eligible(mut clips: Vec<Clip>) -> Vec<Clip> {
     let any_chosen = clips.iter().any(|c| c.chosen == Some(true));
     clips.retain(|c| if any_chosen { c.chosen == Some(true) } else { c.chosen != Some(false) && !c.other });
     // A referência não pode mudar no meio da ligação (cada fala nova da pessoa vira
@@ -99,6 +99,32 @@ pub fn pick_clips(mut clips: Vec<Clip>) -> Vec<Clip> {
     if clips.iter().any(|c| !c.recent) {
         clips.retain(|c| !c.recent);
     }
+    clips
+}
+
+/// Perfil da voz: até 12 trechos (2 min) de onde sai o timbre médio, fixo para
+/// todas as frases. Os 3 de `pick_clips` só dão a entonação.
+pub fn pick_profile(clips: &[Clip]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut total = 0.0;
+    for c in eligible(clips.to_vec()) {
+        let secs = wav_seconds(&c.data);
+        if secs < 1.5 || total + secs > 120.0 {
+            continue;
+        }
+        total += secs;
+        out.push(c.data);
+        if out.len() == 12 {
+            break;
+        }
+    }
+    out
+}
+
+/// Escolhe até 3 trechos variados (somando até ~10 s) para a referência: mais que
+/// isso deixa cada frase mais lenta que a fala no MacBook Air (medido).
+pub fn pick_clips(clips: Vec<Clip>) -> Vec<Clip> {
+    let mut clips = eligible(clips);
     // Estável: em empate, fica a ordem de chegada (mais antigos primeiro).
     clips.sort_by(|a, b| clip_score(b).partial_cmp(&clip_score(a)).unwrap_or(std::cmp::Ordering::Equal));
     let mut out = Vec::new();
@@ -124,7 +150,7 @@ async fn prepare(
     u: &crate::auth::User,
     text: &str,
     voice: Option<Uuid>,
-) -> AppResult<(Uuid, String, Vec<Clip>, Option<String>)> {
+) -> AppResult<(Uuid, String, Vec<Clip>, Vec<Vec<u8>>, Option<String>)> {
     if text.is_empty() || text.chars().count() > 600 {
         return Err(AppError::BadRequest("frase vazia ou longa demais".into()));
     }
@@ -141,13 +167,14 @@ async fn prepare(
         }) {
             return Err(AppError::PolicyBlocked(reasons));
         }
+        let profile = pick_profile(&v.clips);
         let clips = pick_clips(v.clips);
         if clips.is_empty() {
             return Err(AppError::PolicyBlocked(vec![format!("a voz de {} não tem gravações utilizáveis", v.name)]));
         }
         let ids = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
-        let key = format!("p{}-{ids}", &v.id.simple().to_string()[..8]);
-        return Ok((c.id, key, clips, Some(v.name)));
+        let key = format!("p{}-{ids}-{}", &v.id.simple().to_string()[..8], profile_tag(&profile));
+        return Ok((c.id, key, clips, profile, Some(v.name)));
     }
     let consent: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM consents WHERE clone_id = $1 AND modality = $2 AND revoked_at IS NULL AND terms_version = $3",
@@ -176,16 +203,26 @@ async fn prepare(
     .bind(c.id)
     .fetch_all(&st.db)
     .await?;
-    let clips = pick_clips(
-        rows.into_iter()
-            .map(|(id, data, transcript, source, chosen, other, recent)| Clip { id, data, transcript, source, chosen, other: other == Some(true), recent })
-            .collect(),
-    );
+    let all: Vec<Clip> = rows
+        .into_iter()
+        .map(|(id, data, transcript, source, chosen, other, recent)| Clip { id, data, transcript, source, chosen, other: other == Some(true), recent })
+        .collect();
+    let profile = pick_profile(&all);
+    let clips = pick_clips(all);
     if clips.is_empty() {
         return Err(AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para o clone falar com ela".into()]));
     }
     let key = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
-    Ok((c.id, key, clips, None))
+    let key = format!("{key}-{}", profile_tag(&profile));
+    Ok((c.id, key, clips, profile, None))
+}
+
+/// Parte da chave da voz: muda quando o perfil muda (e o serviço recalcula).
+fn profile_tag(profile: &[Vec<u8>]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    profile.hash(&mut h);
+    format!("{:08x}", h.finish() as u32)
 }
 
 fn unavailable(e: anyhow::Error) -> AppError {
@@ -195,15 +232,15 @@ fn unavailable(e: anyhow::Error) -> AppError {
 pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<SayBody>) -> AppResult<axum::response::Response> {
     use axum::http::header;
     let text = b.text.trim();
-    let (clone_id, key, clips, voice_name) = prepare(&st, &u, text, b.voice).await?;
+    let (clone_id, key, clips, profile, voice_name) = prepare(&st, &u, text, b.voice).await?;
     let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
     // Primeiro sem a referência (o serviço guarda a voz); se ele não conhece, manda.
-    let wav = match inf.live_say(text, &key, None, &cid, voice_name.as_deref()).await.map_err(unavailable)? {
+    let wav = match inf.live_say(text, &key, None, &[], &cid, voice_name.as_deref()).await.map_err(unavailable)? {
         Some(w) => w,
         None => inf
-            .live_say(text, &key, Some(&refs), &cid, voice_name.as_deref())
+            .live_say(text, &key, Some(&refs), &profile, &cid, voice_name.as_deref())
             .await
             .map_err(unavailable)?
             .ok_or_else(|| AppError::Unavailable("a voz não aceitou a referência".into()))?,
@@ -221,14 +258,14 @@ pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Jso
 pub async fn stream(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<SayBody>) -> AppResult<axum::response::Response> {
     use axum::http::header;
     let text = b.text.trim();
-    let (clone_id, key, clips, voice_name) = prepare(&st, &u, text, b.voice).await?;
+    let (clone_id, key, clips, profile, voice_name) = prepare(&st, &u, text, b.voice).await?;
     let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
-    let res = match inf.live_stream(text, &key, None, &cid, voice_name.as_deref()).await.map_err(unavailable)? {
+    let res = match inf.live_stream(text, &key, None, &[], &cid, voice_name.as_deref()).await.map_err(unavailable)? {
         Some(r) => r,
         None => inf
-            .live_stream(text, &key, Some(&refs), &cid, voice_name.as_deref())
+            .live_stream(text, &key, Some(&refs), &profile, &cid, voice_name.as_deref())
             .await
             .map_err(unavailable)?
             .ok_or_else(|| AppError::Unavailable("a voz não aceitou a referência".into()))?,
@@ -383,6 +420,18 @@ mod tests {
         ios.extend_from_slice(&[0; 28]);
         ios.extend_from_slice(&plain[12..]);
         assert!((wav_seconds(&ios) - 2.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn profile_uses_many_clips_but_respects_choices() {
+        let clips: Vec<Clip> = (0..20).map(|i| clip("calls", 4.0, &format!("fala {i}"))).collect();
+        assert_eq!(pick_profile(&clips).len(), 12);
+        let mut chosen = clip("voice_reading", 3.0, "minha");
+        chosen.chosen = Some(true);
+        let mut with = clips.clone();
+        with.push(chosen);
+        assert_eq!(pick_profile(&with).len(), 1);
+        assert!(pick_profile(&[clip("calls", 1.0, "curto")]).is_empty());
     }
 
     #[test]

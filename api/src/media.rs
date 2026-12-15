@@ -284,6 +284,7 @@ impl Inference {
         text: &str,
         voice_key: &str,
         reference: Option<&[(&[u8], Option<&str>)]>,
+        profile: &[Vec<u8>],
         clone_id: &str,
         voice_owner: Option<&str>,
     ) -> anyhow::Result<Option<Vec<u8>>> {
@@ -297,6 +298,7 @@ impl Inference {
                 .map(|(data, text)| serde_json::json!({ "audio_b64": b64.encode(data), "text": text }))
                 .collect::<Vec<_>>()
                 .into();
+            body["profile_b64"] = profile.iter().map(|d| b64.encode(d)).collect::<Vec<_>>().into();
         }
         let mut req = self.http.post(format!("{}/v1/live/say", self.base_url)).json(&body);
         if let Some(t) = &self.token {
@@ -321,6 +323,7 @@ impl Inference {
         text: &str,
         voice_key: &str,
         reference: Option<&[(&[u8], Option<&str>)]>,
+        profile: &[Vec<u8>],
         clone_id: &str,
         voice_owner: Option<&str>,
     ) -> anyhow::Result<Option<reqwest::Response>> {
@@ -334,6 +337,7 @@ impl Inference {
                 .map(|(data, text)| serde_json::json!({ "audio_b64": b64.encode(data), "text": text }))
                 .collect::<Vec<_>>()
                 .into();
+            body["profile_b64"] = profile.iter().map(|d| b64.encode(d)).collect::<Vec<_>>().into();
         }
         let mut req = self.http.post(format!("{}/v1/live/stream", self.base_url)).json(&body);
         if let Some(t) = &self.token {
