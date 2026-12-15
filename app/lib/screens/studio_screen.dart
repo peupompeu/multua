@@ -338,7 +338,8 @@ class _StudioScreenState extends State<StudioScreen> {
                       'image' =>
                         'Ex.: eu num café em Lisboa, luz de fim de tarde',
                       'handwriting' => 'O texto exato a escrever. Ele não é corrigido: erros saem como estão.',
-                      _ => 'Ex.: Oi, aqui é a minha Aura. Já te respondo direito!',
+                      _ =>
+                        'Ex.: Oi, aqui é a minha Aura. Já te respondo direito!',
                     },
                   ),
                 ),

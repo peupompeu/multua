@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -12,8 +14,9 @@ import '../theme.dart';
 import '../widgets/presence.dart';
 import '../widgets/ui.dart';
 
-/// Conversa de teste com o próprio clone. Na nuvem as conversas ficam salvas;
-/// no modo local rodam no modelo do Mac e somem ao fechar.
+/// A tela principal do app: a conversa com a Aura. À esquerda (ou na gaveta,
+/// no iPhone) ficam as conversas e o botão do menu da Aura. Na nuvem as
+/// conversas ficam salvas; no modo local rodam no modelo do Mac e somem ao fechar.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
@@ -21,11 +24,19 @@ class ChatScreen extends StatefulWidget {
     required this.local,
     required this.clone,
     required this.onBusy,
+    required this.onMenu,
+    required this.pending,
   });
   final Api api;
   final LocalLlm local;
   final CloneProfile clone;
   final ValueChanged<bool> onBusy;
+
+  /// Abre o menu da Aura (voz, canais, estúdio, privacidade, ajustes).
+  final VoidCallback onMenu;
+
+  /// Rascunhos esperando aprovação, mostrados no botão do menu.
+  final ValueListenable<int> pending;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -35,6 +46,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final _focus = FocusNode();
+  final _scaffold = GlobalKey<ScaffoldState>();
   List<Conversation> _conversations = [];
   Conversation? _conversation;
   final List<ChatMessage> _messages = [];
@@ -175,117 +187,222 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// Fecha a gaveta do iPhone, se estiver aberta.
+  void _closeDrawer() {
+    if (_scaffold.currentState?.isDrawerOpen ?? false) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!widget.clone.isReady) {
-      return PageBody(
-        children: [
-          const PageHeader(
-            eyebrow: 'Conversar',
-            title: 'Ainda não dá para conversar',
-            lead: 'Treine a Aura com algumas mensagens suas primeiro.',
-          ),
-          const SizedBox(height: 40),
-          const Center(
-            child: ClonePresence(size: 160, state: PresenceState.empty),
-          ),
-        ],
-      );
-    }
-    final wide = MediaQuery.sizeOf(context).width > 1000;
-    return Row(
-      children: [
-        if (wide && !_local) ...[
-          SizedBox(width: 260, child: _history()),
-          const VerticalDivider(width: 1),
-        ],
-        Expanded(child: _thread()),
-      ],
+    final wide = MediaQuery.sizeOf(context).width > 760;
+    final body = widget.clone.isReady
+        ? _thread(wide)
+        : PageBody(
+            children: [
+              const PageHeader(
+                eyebrow: 'Conversar',
+                title: 'Ainda não dá para conversar',
+                lead: 'Sua Aura ainda está aprendendo com você.',
+              ),
+              const SizedBox(height: 40),
+              const Center(
+                child: ClonePresence(size: 160, state: PresenceState.empty),
+              ),
+            ],
+          );
+    return Scaffold(
+      key: _scaffold,
+      drawer: wide
+          ? null
+          : Drawer(
+              backgroundColor: MultuaColors.black,
+              shape: const RoundedRectangleBorder(),
+              child: SafeArea(child: _history()),
+            ),
+      body: SafeArea(
+        child: Row(
+          children: [
+            if (wide) ...[
+              SizedBox(width: 272, child: _history()),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(child: body),
+          ],
+        ),
+      ),
     );
   }
 
+  /// Coluna das conversas: a Aura no topo, nova conversa, a lista e, embaixo,
+  /// o menu da Aura com tudo o que não é conversa.
   Widget _history() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 44, 12, 12),
+          padding: const EdgeInsets.fromLTRB(18, 24, 18, 0),
           child: Row(
             children: [
-              const Expanded(child: Eyebrow('Conversas')),
-              IconButton(
-                tooltip: 'Nova conversa',
-                onPressed: _newConversation,
-                icon: const Icon(Icons.add, size: 18),
+              ClonePresence(
+                size: 40,
+                state: _sending ? PresenceState.thinking : PresenceState.idle,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  widget.clone.displayName,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                  ),
+                ),
               ),
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 20, 12, 8),
+          child: OutlinedButton.icon(
+            onPressed: widget.clone.isReady
+                ? () {
+                    _closeDrawer();
+                    _newConversation();
+                  }
+                : null,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Nova conversa'),
+            style: OutlinedButton.styleFrom(
+              alignment: Alignment.centerLeft,
+              minimumSize: const Size.fromHeight(44),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+          child: const Eyebrow('Conversas'),
+        ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            children: [
-              for (final c in _conversations)
-                Tap(
-                  onTap: () => _open(c),
-                  child: AnimatedContainer(
-                    duration: Motion.quick,
-                    margin: const EdgeInsets.only(bottom: 2),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.id == _conversation?.id
-                          ? MultuaColors.faint
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      c.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: c.id == _conversation?.id
-                            ? MultuaColors.white
-                            : MultuaColors.muted,
+          child: _local
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    'Rodando neste Mac: as conversas não ficam salvas.',
+                    style: TextStyle(color: MultuaColors.dim, fontSize: 13),
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  children: [
+                    for (final c in _conversations)
+                      Tap(
+                        onTap: () {
+                          _closeDrawer();
+                          _open(c);
+                        },
+                        child: AnimatedContainer(
+                          duration: Motion.quick,
+                          margin: const EdgeInsets.only(bottom: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.id == _conversation?.id
+                                ? MultuaColors.faint
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            c.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: c.id == _conversation?.id
+                                  ? MultuaColors.white
+                                  : MultuaColors.muted,
+                            ),
+                          ),
+                        ),
                       ),
+                  ],
+                ),
+        ),
+        const Divider(height: 1, color: MultuaColors.hairline),
+        Padding(
+          padding: const EdgeInsets.all(10),
+          child: Tap(
+            onTap: () {
+              _closeDrawer();
+              widget.onMenu();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              child: Row(
+                children: [
+                  const Icon(Icons.tune, size: 18, color: MultuaColors.muted),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Aura e ajustes',
+                      style: TextStyle(color: MultuaColors.muted),
                     ),
                   ),
-                ),
-            ],
+                  ValueListenableBuilder<int>(
+                    valueListenable: widget.pending,
+                    builder: (_, n, _) => n == 0
+                        ? const SizedBox.shrink()
+                        : Badge(label: Text('$n')),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _thread() {
+  Widget _thread(bool wide) {
     final waiting =
         _sending && (_messages.isEmpty || _messages.last.role == 'user');
     return Column(
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(32, 32, 24, 18),
+          padding: EdgeInsets.fromLTRB(wide ? 28 : 8, 12, 12, 12),
           decoration: const BoxDecoration(
             border: Border(bottom: BorderSide(color: MultuaColors.hairline)),
           ),
           child: Row(
             children: [
-              ClonePresence(
-                size: 52,
-                state: _sending ? PresenceState.thinking : PresenceState.idle,
-              ),
-              const SizedBox(width: 14),
+              if (!wide)
+                ValueListenableBuilder<int>(
+                  valueListenable: widget.pending,
+                  builder: (_, n, _) => IconButton(
+                    tooltip: 'Conversas e menu',
+                    onPressed: () => _scaffold.currentState?.openDrawer(),
+                    icon: Badge(
+                      isLabelVisible: n > 0,
+                      smallSize: 8,
+                      child: const Icon(Icons.menu),
+                    ),
+                  ),
+                ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       widget.clone.displayName,
-                      style: MultuaType.sectionTitle.copyWith(fontSize: 20),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                      ),
                     ),
-                    const SizedBox(height: 2),
                     AnimatedSwitcher(
                       duration: Motion.quick,
                       child: Text(
@@ -293,7 +410,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             ? 'pensando como você…'
                             : _local
                             ? 'rodando neste Mac, nada é salvo'
-                            : 'conversa de teste, salva na sua conta',
+                            : 'sua Aura',
                         key: ValueKey('$_sending$_local'),
                         style: const TextStyle(
                           color: MultuaColors.dim,
@@ -304,30 +421,18 @@ class _ChatScreenState extends State<ChatScreen> {
                   ],
                 ),
               ),
-              Pill(
-                _local ? 'Local' : 'Nuvem',
-                solid: _local,
-                icon: _local ? Icons.laptop_mac : Icons.cloud_outlined,
-              ),
-              const SizedBox(width: 8),
               if (LiveAudio.available)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                    ),
-                    onPressed: _sending ? null : _call,
-                    icon: const Icon(Icons.call, size: 18),
-                    label: const Text('Ligar'),
-                  ),
+                IconButton.filled(
+                  tooltip: 'Ligar',
+                  onPressed: _sending ? null : _call,
+                  icon: const Icon(Icons.call, size: 20),
                 ),
-              IconButton(
-                tooltip: 'Nova conversa',
-                onPressed: _newConversation,
-                icon: const Icon(Icons.edit_square, size: 18),
-              ),
+              if (!wide)
+                IconButton(
+                  tooltip: 'Nova conversa',
+                  onPressed: _newConversation,
+                  icon: const Icon(Icons.edit_square, size: 20),
+                ),
             ],
           ),
         ),
@@ -370,7 +475,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
+                  padding: EdgeInsets.fromLTRB(
+                    wide ? 32 : 16,
+                    24,
+                    wide ? 32 : 16,
+                    24,
+                  ),
                   itemCount: _messages.length + (waiting ? 1 : 0),
                   itemBuilder: (context, i) {
                     return Center(
@@ -398,7 +508,12 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         Container(
           constraints: const BoxConstraints(maxWidth: 884),
-          padding: const EdgeInsets.fromLTRB(32, 12, 32, 24),
+          padding: EdgeInsets.fromLTRB(
+            wide ? 32 : 12,
+            12,
+            wide ? 32 : 12,
+            wide ? 24 : 12,
+          ),
           child: Container(
             padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
             decoration: BoxDecoration(
