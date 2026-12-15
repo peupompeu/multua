@@ -20,8 +20,8 @@ class AuraPanel extends StatelessWidget {
       builder: (context, aura, _) {
         void set(Aura a) => Aura.save(cloneId, a);
         return Panel(
-          eyebrow: 'Aura',
-          title: 'Sua aura',
+          eyebrow: 'Aparência',
+          title: 'A tinta da sua Aura',
           action: TextButton.icon(
             onPressed: () => set(aura.copyWith(shape: Aura.randomShape())),
             icon: const Icon(Icons.casino_outlined, size: 18),
