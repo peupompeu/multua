@@ -97,6 +97,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
   double _level = 0;
   bool _closed = false;
   bool _ownVoice = true;
+  bool _muted = false;
 
   /// Sem cancelamento de eco o microfone ouve o alto-falante: enquanto o clone
   /// fala, o que chega é ignorado (com fone dá para interromper).
@@ -180,6 +181,11 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
 
   void _onEvent(SpeechEvent e) {
     if (e is! SpeechLevel) return;
+    // Mudo: o microfone segue aberto, mas nada do que chega vira fala.
+    if (_muted) {
+      if (_level != 0) _set(() => _level = 0);
+      return;
+    }
     final v = e.value;
     final now = DateTime.now();
     final loud = v > (_noise + 0.15).clamp(0.3, 0.8);
@@ -237,6 +243,15 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
           .catchError((_) {})
           .whenComplete(() => _snapBusy = false);
     }
+  }
+
+  Future<void> _toggleMute() async {
+    _set(() => _muted = !_muted);
+    _voiceStart = null;
+    _turnId++;
+    _set(() => _heard = '');
+    // Ao voltar, joga fora o que o microfone gravou durante o mudo.
+    if (!_muted && _phase == _Phase.listening) await _audio.next();
   }
 
   Future<void> _endTurn() async {
@@ -443,6 +458,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
   Widget build(BuildContext context) {
     final status = switch (_phase) {
       _Phase.connecting => 'ligando',
+      _Phase.listening when _muted => 'microfone desligado',
       _Phase.listening => _heard.isEmpty ? 'pode falar' : 'ouvindo você',
       _Phase.thinking => 'pensando',
       _Phase.speaking => 'falando',
@@ -535,25 +551,58 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
                     ),
                   ),
                 ),
-              Tooltip(
-                message: 'Desligar',
-                child: InkResponse(
-                  onTap: () => Navigator.of(context).maybePop(),
-                  radius: 44,
-                  child: Container(
-                    width: 76,
-                    height: 76,
-                    decoration: const BoxDecoration(
-                      color: MultuaColors.white,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.call_end,
-                      color: MultuaColors.black,
-                      size: 30,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(width: 76),
+                  const SizedBox(width: 24),
+                  Tooltip(
+                    message: 'Desligar',
+                    child: InkResponse(
+                      onTap: () => Navigator.of(context).maybePop(),
+                      radius: 44,
+                      child: Container(
+                        width: 76,
+                        height: 76,
+                        decoration: const BoxDecoration(
+                          color: MultuaColors.white,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.call_end,
+                          color: MultuaColors.black,
+                          size: 30,
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 24),
+                  Tooltip(
+                    message: _muted
+                        ? 'Ligar o microfone'
+                        : 'Desligar o microfone',
+                    child: InkResponse(
+                      onTap: _toggleMute,
+                      radius: 38,
+                      child: Container(
+                        width: 76,
+                        height: 76,
+                        decoration: BoxDecoration(
+                          color: _muted ? MultuaColors.white : null,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: MultuaColors.hairline),
+                        ),
+                        child: Icon(
+                          _muted ? Icons.mic_off : Icons.mic_none,
+                          color: _muted
+                              ? MultuaColors.black
+                              : MultuaColors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               Text(
