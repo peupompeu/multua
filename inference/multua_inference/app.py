@@ -30,6 +30,7 @@ WARM: dict[str, str] = {}
 # Último uso da voz do Multua ou da transcrição: a voz clonada só carrega com a GPU ociosa.
 LAST_USE = [0.0]
 IDLE_BEFORE_LIVE = float(os.environ.get("IDLE_BEFORE_LIVE", "30"))
+LIVE_WAIT_MAX = float(os.environ.get("LIVE_WAIT_MAX", "90"))
 
 
 live = LiveVoice(backend)
@@ -67,10 +68,11 @@ def _warm_all(order: list[str]) -> None:
     }
     for m in order:
         if m in ("live", "voice"):
-            # Carregar o Qwen3 (~2 min) trava a GPU e o Kokoro junto: espera a
-            # conversa de apresentação acabar (até 15 min) antes de começar.
+            # Carregar o Qwen3 (~2 min) trava a GPU e o Kokoro junto: espera uma
+            # pausa no uso, mas no máximo LIVE_WAIT_MAX. Esperar mais deixava a
+            # ligação, que usa transcrição sem parar, sem a voz clonada por 15 min.
             WARM[m] = "esperando ociosidade"
-            limit = time.time() + 900
+            limit = time.time() + LIVE_WAIT_MAX
             while time.time() - LAST_USE[0] < IDLE_BEFORE_LIVE and time.time() < limit:
                 time.sleep(1)
         load = loaders.get(m)
