@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../theme.dart';
-import '../widgets/line_field.dart';
+import '../widgets/kaleidoscope.dart';
 
 /// Recuperação de senha em dois passos: email, depois o código de 6 dígitos que chega
 /// por email junto com a senha nova. Devolve `true` ao terminar, já com a sessão salva.
@@ -107,7 +107,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       extendBodyBehindAppBar: true,
       body: Stack(
         children: [
-          const Positioned.fill(child: LineField()),
+          const Positioned.fill(child: KaleidoField()),
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(

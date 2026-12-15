@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../theme.dart';
-import '../widgets/line_field.dart';
+import '../widgets/ink_blot.dart';
+import '../widgets/kaleidoscope.dart';
 import '../widgets/where_picker.dart';
 import 'forgot_password_screen.dart';
 
@@ -78,7 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          const Positioned.fill(child: LineField()),
+          const Positioned.fill(child: KaleidoField()),
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -183,31 +184,15 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-/// Marca: quadrado branco arredondado com um ponto, no espírito de formas simples.
+/// Marca: a mancha de Rorschach do ícone do app.
 class _Mark extends StatelessWidget {
   const _Mark();
 
   @override
   Widget build(BuildContext context) {
-    return Align(
+    return const Align(
       alignment: Alignment.centerLeft,
-      child: Container(
-        width: 56,
-        height: 56,
-        decoration: BoxDecoration(
-          color: MultuaColors.white,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        alignment: Alignment.center,
-        child: Container(
-          width: 10,
-          height: 10,
-          decoration: const BoxDecoration(
-            color: MultuaColors.black,
-            shape: BoxShape.circle,
-          ),
-        ),
-      ),
+      child: MultuaMark(size: 64),
     );
   }
 }

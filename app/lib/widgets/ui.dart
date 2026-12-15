@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
+import 'ink_blot.dart';
 
 /// Rótulo pequeno em caixa alta acima dos títulos.
 class Eyebrow extends StatelessWidget {
@@ -508,7 +509,7 @@ class StepRow extends StatelessWidget {
   }
 }
 
-/// Estado vazio com uma forma e uma frase, sem ícones genéricos.
+/// Estado vazio com uma mancha em contorno e uma frase, sem ícones genéricos.
 class EmptyNote extends StatelessWidget {
   const EmptyNote({super.key, required this.title, this.detail, this.action});
   final String title;
@@ -521,13 +522,12 @@ class EmptyNote extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 36),
       child: Column(
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: MultuaColors.muted),
-            ),
+          // Uma mancha em contorno: cada estado vazio tem a sua.
+          InkBlot(
+            seed: blotSeed(title),
+            size: 56,
+            outline: true,
+            color: MultuaColors.muted,
           ),
           const SizedBox(height: 16),
           Text(

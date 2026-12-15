@@ -3,23 +3,36 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
+import 'ink_blot.dart';
+import 'kaleidoscope.dart';
 
 /// Estado do clone, que muda o comportamento da presença.
 enum PresenceState { idle, thinking, learning, empty }
 
-/// A "presença" do clone: um núcleo branco arredondado cercado de anéis finos que
-/// respiram. Pensando, os anéis giram e se aproximam; aprendendo, pontos orbitam;
-/// sem treino, só o contorno aparece.
+/// A "presença" do clone: uma mancha de Rorschach própria de cada pessoa,
+/// cercada de anéis finos que respiram. Pensando, a tinta se agita e os anéis
+/// giram; aprendendo, a mancha solta respingos e pontos orbitam; sem treino,
+/// só o contorno da mancha aparece.
 class ClonePresence extends StatefulWidget {
   const ClonePresence({
     super.key,
     this.size = 120,
     this.state = PresenceState.idle,
     this.initials,
+    this.seed,
   });
   final double size;
   final PresenceState state;
+
+  /// Mantido por compatibilidade: a mancha já é a identidade, não há letras.
   final String? initials;
+
+  /// Semente da mancha. Sem ela, vale [personalSeed].
+  final int? seed;
+
+  /// Mancha da pessoa logada, para todas as presenças do app. O Shell define
+  /// com o id do clone; antes do login é a mancha da marca.
+  static int personalSeed = 22;
 
   @override
   State<ClonePresence> createState() => _ClonePresenceState();
@@ -37,6 +50,11 @@ class _ClonePresenceState extends State<ClonePresence>
     value: _target,
   );
 
+  late int _genomeSeed = _seed;
+  late BlotGenome _genome = BlotGenome(_genomeSeed);
+
+  int get _seed => widget.seed ?? ClonePresence.personalSeed;
+
   double get _target => switch (widget.state) {
     PresenceState.thinking => 1,
     PresenceState.learning => 0.7,
@@ -47,6 +65,10 @@ class _ClonePresenceState extends State<ClonePresence>
   @override
   void didUpdateWidget(ClonePresence old) {
     super.didUpdateWidget(old);
+    if (_genomeSeed != _seed) {
+      _genomeSeed = _seed;
+      _genome = BlotGenome(_genomeSeed);
+    }
     if (old.state != widget.state) {
       _energy.animateTo(_target, curve: Motion.emphasized);
     }
@@ -72,21 +94,7 @@ class _ClonePresenceState extends State<ClonePresence>
               energy: _energy.value,
               learning: widget.state == PresenceState.learning,
               empty: widget.state == PresenceState.empty,
-            ),
-            child: Center(
-              child: widget.initials == null
-                  ? null
-                  : Text(
-                      widget.initials!,
-                      style: TextStyle(
-                        color: widget.state == PresenceState.empty
-                            ? MultuaColors.white
-                            : MultuaColors.black,
-                        fontWeight: FontWeight.w700,
-                        fontSize: widget.size * 0.24,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
+              genome: _genome,
             ),
           ),
         ),
@@ -101,9 +109,11 @@ class _PresencePainter extends CustomPainter {
     required this.energy,
     required this.learning,
     required this.empty,
+    required this.genome,
   });
   final double t, energy;
   final bool learning, empty;
+  final BlotGenome genome;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -146,30 +156,66 @@ class _PresencePainter extends CustomPainter {
       }
     }
 
-    // Núcleo: forma branca arredondada (squircle) que pulsa de leve.
-    final pulse = 1 + sin(t * 2 * pi * 2) * 0.015 * (0.5 + energy);
-    final core = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: c,
-        width: r * 0.9 * pulse,
-        height: r * 0.9 * pulse,
-      ),
-      Radius.circular(r * 0.3),
-    );
-    if (empty) {
-      canvas.drawRRect(
-        core,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..color = MultuaColors.white.withValues(alpha: 0.6),
+    // Pensando: a mancha da pessoa vira caleidoscópio em volta do núcleo.
+    final kal = ((energy - 0.4) / 0.6).clamp(0.0, 1.0);
+    if (kal > 0 && !empty) {
+      const base = 100.0;
+      paintKaleidoscope(
+        canvas,
+        c,
+        r * 0.98,
+        blotPath(genome, base, grid: 40),
+        base,
+        slices: 8,
+        t: t,
+        stroke: MultuaColors.white.withValues(alpha: 0.35 * kal),
+        fill: MultuaColors.white.withValues(alpha: 0.06 * kal),
+      );
+    }
+
+    // Núcleo: a mancha de tinta da pessoa, dobrada no eixo.
+    final side = r * 1.12;
+    canvas.save();
+    canvas.translate(c.dx - side / 2, c.dy - side / 2);
+    if (learning && !empty) {
+      // Aprendendo: cada respingo vira uma cópia da mancha (fractal).
+      final grid = side < 64 ? 48 : 72;
+      paintFractalBlot(
+        canvas,
+        genome,
+        side,
+        base: blotPath(
+          genome,
+          side,
+          t: t,
+          energy: energy,
+          bleed: 1,
+          grid: grid,
+        ),
+        paint: Paint()..color = MultuaColors.white,
+        depth: 1,
+        scale: 0.2 + 0.04 * sin(t * 2 * pi),
+        spin: t * 2 * pi,
       );
     } else {
-      canvas.drawRRect(core, Paint()..color = MultuaColors.white);
+      BlotPainter(
+        genome: genome,
+        t: t,
+        energy: energy,
+        outline: empty,
+        color: empty
+            ? MultuaColors.white.withValues(alpha: 0.6)
+            : MultuaColors.white,
+      ).paint(canvas, Size.square(side));
     }
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(_PresencePainter old) =>
-      old.t != t || old.energy != energy || old.learning != learning;
+      old.t != t ||
+      old.energy != energy ||
+      old.learning != learning ||
+      old.empty != empty ||
+      old.genome != genome;
 }
