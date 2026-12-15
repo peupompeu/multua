@@ -114,7 +114,7 @@ resource "google_cloud_run_v2_service" "llm" {
 }
 
 resource "google_cloud_run_v2_service" "inference" {
-  count               = var.enable_gpu ? 1 : 0
+  count               = local.inference_on_cloudrun ? 1 : 0
   name                = "${local.name}-inference"
   location            = var.gpu_region
   ingress             = "INGRESS_TRAFFIC_ALL"
@@ -159,9 +159,11 @@ resource "google_cloud_run_v2_service" "inference" {
         mount_path = "/models"
       }
       resources {
+        # Cobrado pelo tempo todo da instância, inclusive ociosa: o mínimo da L4 (4 CPU, 16 GiB)
+        # custa ~26% menos por hora que 8 CPU e 32 GiB.
         limits = {
-          cpu              = "8"
-          memory           = "32Gi"
+          cpu              = var.inference_cpu
+          memory           = var.inference_memory
           "nvidia.com/gpu" = "1"
         }
         cpu_idle          = false
@@ -213,7 +215,7 @@ resource "google_cloud_run_v2_service" "inference" {
 resource "google_cloud_run_v2_service_iam_member" "gpu_public" {
   for_each = merge(
     local.llm_on_gpu ? { llm = google_cloud_run_v2_service.llm[0].name } : {},
-    var.enable_gpu ? { inference = google_cloud_run_v2_service.inference[0].name } : {},
+    local.inference_on_cloudrun ? { inference = google_cloud_run_v2_service.inference[0].name } : {},
   )
   name     = each.value
   location = var.gpu_region

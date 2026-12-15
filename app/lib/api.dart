@@ -168,6 +168,14 @@ class Api {
 
   Future<User> me() async => User.fromJson(await _send('GET', '/me'));
 
+  /// Acorda a GPU da voz em segundo plano. Só ao abrir telas com voz: cada partida
+  /// custa ~2 min carregando e até 15 min ociosa.
+  Future<void> warm() async {
+    try {
+      await _send('POST', '/warm');
+    } catch (_) {}
+  }
+
   // Clone
   Future<CloneProfile?> myClone() async {
     final r = await _send('GET', '/clone');

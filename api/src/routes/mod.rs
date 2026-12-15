@@ -26,6 +26,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/password/forgot", post(accounts::forgot_password))
         .route("/auth/password/reset", post(accounts::reset_password))
         .route("/me", get(accounts::me))
+        .route("/warm", post(accounts::warm))
         .route("/me/identity-verification", post(consent::request_verification))
         // Clone do usuário
         .route("/clone", get(clone::get_mine).post(clone::create).patch(clone::update).delete(clone::remove))

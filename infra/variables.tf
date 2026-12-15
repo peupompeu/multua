@@ -203,6 +203,46 @@ variable "inference_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "inference_provider" {
+  description = "Onde roda a inferência (voz e transcrição): cloudrun (L4 no Cloud Run, precisa de enable_gpu), modal (Modal, ver inference/modal_app.py) ou url (um servidor seu em inference_url)."
+  type        = string
+  default     = "cloudrun"
+  validation {
+    condition     = contains(["cloudrun", "modal", "url"], var.inference_provider)
+    error_message = "Use cloudrun, modal ou url."
+  }
+}
+
+variable "inference_url" {
+  description = "URL da inferência quando inference_provider não é cloudrun. Com modal, o deploy/cloud.sh preenche com a URL que o modal deploy devolve."
+  type        = string
+  default     = ""
+}
+
+variable "modal_gpu" {
+  description = "GPU no Modal (L4, A10, L40S...). Lida pelo deploy/cloud.sh."
+  type        = string
+  default     = "L4"
+}
+
+variable "modal_scaledown_seconds" {
+  description = "Segundos parada até o Modal desligar a GPU (mínimo 2). Lido pelo deploy/cloud.sh."
+  type        = number
+  default     = 60
+}
+
+variable "inference_cpu" {
+  description = "CPUs da instância de inferência (L4). Mínimo 4; o custo conta o tempo ocioso também."
+  type        = string
+  default     = "4"
+}
+
+variable "inference_memory" {
+  description = "Memória da instância de inferência (L4). Mínimo 16Gi."
+  type        = string
+  default     = "16Gi"
+}
+
 variable "live_tts_model" {
   description = "Voz clonada da ligação na GPU. O 1.7B copia melhor a entonação; o 0.6B responde um pouco antes."
   type        = string

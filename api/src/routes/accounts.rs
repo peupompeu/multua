@@ -66,7 +66,6 @@ pub async fn login(State(st): State<AppState>, Json(b): Json<LoginBody>) -> AppR
     }
     let token = auth::create_session(&st.db, id).await?;
     let user = load_user(&st, id).await?;
-    crate::warmup::wake(&st);
     Ok(Json(json!({ "token": token, "user": user })))
 }
 
@@ -224,7 +223,6 @@ pub async fn reset_password(State(st): State<AppState>, Json(b): Json<ResetBody>
     auth::audit(&st.db, Some(user_id), "user.password_reset", Some(user_id.to_string()), json!({})).await;
     let token = auth::create_session(&st.db, user_id).await?;
     let user = load_user(&st, user_id).await?;
-    crate::warmup::wake(&st);
     Ok(Json(json!({ "token": token, "user": user })))
 }
 
@@ -238,9 +236,9 @@ pub async fn logout(State(st): State<AppState>, headers: HeaderMap) -> AppResult
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn me(State(st): State<AppState>, AuthUser(user): AuthUser) -> Json<User> {
-    // O app chama /me ao abrir: boa hora para acordar a GPU antes da primeira ligação.
-    crate::warmup::wake(&st);
+pub async fn me(AuthUser(user): AuthUser) -> Json<User> {
+    // Não acorda a GPU: abrir o app só para ler ou escrever não precisa de voz. Cada partida
+    // da GPU custa ~2 min carregando a voz mais até 15 min ociosa; quem acorda é POST /warm.
     Json(user)
 }
 
@@ -250,4 +248,11 @@ pub async fn load_user(st: &AppState, id: Uuid) -> AppResult<User> {
         .fetch_optional(&st.db)
         .await?
         .ok_or(AppError::NotFound)
+}
+
+/// O app chama ao abrir uma tela que usa voz (Conversar, Sua voz, Estúdio): acorda a GPU
+/// em segundo plano para a ligação não esperar a partida a frio.
+pub async fn warm(State(st): State<AppState>, AuthUser(_user): AuthUser) -> Json<Value> {
+    crate::warmup::wake(&st);
+    Json(json!({ "ok": true }))
 }
