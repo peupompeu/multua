@@ -50,6 +50,7 @@ class _StudioScreenState extends State<StudioScreen> {
   String _page = 'a4';
   List<MediaReference> _refs = [];
   List<MediaJob> _jobs = [];
+  List<VoiceVersion> _versions = [];
 
   /// Vozes de outras pessoas prontas (só áudio, só no app) e a escolhida.
   List<VoiceProfile> _voices = [];
@@ -89,6 +90,12 @@ class _StudioScreenState extends State<StudioScreen> {
             _voices = v.where((p) => p.active).toList();
             if (!_voices.any((p) => p.id == _voiceId)) _voiceId = null;
           });
+        })
+        .catchError((_) {});
+    widget.api
+        .voiceVersions()
+        .then((v) {
+          if (mounted) setState(() => _versions = v);
         })
         .catchError((_) {});
     for (final j in _jobs.where(
@@ -224,7 +231,9 @@ class _StudioScreenState extends State<StudioScreen> {
                 eyebrow: plural(voices, 'amostra'),
                 detail:
                     '30 segundos ou mais falando naturalmente, sem música de fundo. '
-                    'Marque os trechos que são só você: a voz da Aura sai apenas deles.',
+                    'Depois de cada ligação, as falas limpas que são suas melhoram a voz da Aura. '
+                    'Os trechos que você marcar entram sempre.',
+                header: _versions.isEmpty ? null : VoiceEvolution(_versions),
                 busy: _uploading,
                 refs: _refs.where((r) => r.kind == 'voice').toList(),
                 onAdd: () => _upload('voice'),
@@ -338,7 +347,8 @@ class _StudioScreenState extends State<StudioScreen> {
                       'image' =>
                         'Ex.: eu num café em Lisboa, luz de fim de tarde',
                       'handwriting' => 'O texto exato a escrever. Ele não é corrigido: erros saem como estão.',
-                      _ => 'Ex.: Oi, aqui é a minha Aura. Já te respondo direito!',
+                      _ =>
+                        'Ex.: Oi, aqui é a minha Aura. Já te respondo direito!',
                     },
                   ),
                 ),
@@ -468,7 +478,9 @@ class _RefPanel extends StatelessWidget {
     this.onPlay,
     this.onChoose,
     this.onSort,
+    this.header,
   });
+  final Widget? header;
   final String title, eyebrow, detail;
   final List<MediaReference> refs;
   final bool busy;
@@ -492,6 +504,7 @@ class _RefPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(detail, style: const TextStyle(color: MultuaColors.muted)),
+          ?header,
           if (onSort != null && refs.isNotEmpty)
             Align(
               alignment: Alignment.centerLeft,
@@ -567,6 +580,71 @@ class _RefPanel extends StatelessWidget {
                       size: 14,
                       color: MultuaColors.dim,
                     ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A semelhança da voz da Aura com a voz real, a cada atualização do perfil.
+class VoiceEvolution extends StatelessWidget {
+  const VoiceEvolution(this.versions, {super.key});
+
+  /// Da mais nova para a mais antiga.
+  final List<VoiceVersion> versions;
+
+  static String _n(double v) => v.toStringAsFixed(2).replaceAll('.', ',');
+
+  @override
+  Widget build(BuildContext context) {
+    const dim = TextStyle(color: MultuaColors.dim, fontSize: 12);
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Semelhança com a sua voz: ${_n(versions.first.similarity)}',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Suas próprias gravações costumam ficar entre 0,70 e 0,87.',
+            style: dim,
+          ),
+          const SizedBox(height: 10),
+          for (final v in versions.take(6))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      '${v.createdAt.day.toString().padLeft(2, '0')}/${v.createdAt.month.toString().padLeft(2, '0')}',
+                      style: dim,
+                    ),
+                  ),
+                  Expanded(
+                    child: ExcludeSemantics(
+                      child: LinearProgressIndicator(
+                        value: v.similarity.clamp(0, 1),
+                        minHeight: 4,
+                        color: MultuaColors.white,
+                        backgroundColor: MultuaColors.hairline,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    v.similarity > v.before
+                        ? 'de ${_n(v.before)} para ${_n(v.similarity)}'
+                        : '${_n(v.similarity)} no início',
+                    style: dim,
                   ),
                 ],
               ),

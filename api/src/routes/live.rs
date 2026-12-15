@@ -20,6 +20,10 @@ pub struct SayBody {
     /// Voz de outra pessoa (perfil com consentimento). Sem ela, a voz do dono.
     #[serde(default)]
     pub voice: Option<Uuid>,
+    /// Versão do perfil com que a ligação começou (cabeçalho X-Voice-Version da
+    /// primeira frase): uma versão nova não troca a voz no meio da conversa.
+    #[serde(default)]
+    pub version: Option<Uuid>,
 }
 
 /// Trecho de voz candidato a referência.
@@ -104,16 +108,21 @@ fn eligible(mut clips: Vec<Clip>) -> Vec<Clip> {
 
 /// Perfil da voz: até 12 trechos (2 min) de onde sai o timbre médio, fixo para
 /// todas as frases. Os 3 de `pick_clips` só dão a entonação.
-pub fn pick_profile(clips: &[Clip]) -> Vec<Vec<u8>> {
+pub fn pick_profile(clips: &[Clip]) -> Vec<Clip> {
+    fill_profile(eligible(clips.to_vec()))
+}
+
+/// Os primeiros trechos da lista que cabem no perfil.
+pub fn fill_profile(clips: Vec<Clip>) -> Vec<Clip> {
     let mut out = Vec::new();
     let mut total = 0.0;
-    for c in eligible(clips.to_vec()) {
+    for c in clips {
         let secs = wav_seconds(&c.data);
         if secs < 1.5 || total + secs > 120.0 {
             continue;
         }
         total += secs;
-        out.push(c.data);
+        out.push(c);
         if out.len() == 12 {
             break;
         }
@@ -143,14 +152,17 @@ pub fn pick_clips(clips: Vec<Clip>) -> Vec<Clip> {
     out
 }
 
-/// Política de voz e referência: (clone, chave da voz, trechos, nome da voz de
-/// terceiro). Com `voice`, usa a voz de outra pessoa que consentiu.
+/// (clone, chave da voz, trechos, perfil, nome da voz de terceiro, versão do perfil)
+type Prepared = (Uuid, String, Vec<Clip>, Vec<Vec<u8>>, Option<String>, Option<Uuid>);
+
+/// Política de voz e referência. Com `voice`, usa a voz de outra pessoa que consentiu.
 async fn prepare(
     st: &AppState,
     u: &crate::auth::User,
     text: &str,
     voice: Option<Uuid>,
-) -> AppResult<(Uuid, String, Vec<Clip>, Vec<Vec<u8>>, Option<String>)> {
+    pinned: Option<Uuid>,
+) -> AppResult<Prepared> {
     if text.is_empty() || text.chars().count() > 600 {
         return Err(AppError::BadRequest("frase vazia ou longa demais".into()));
     }
@@ -167,15 +179,30 @@ async fn prepare(
         }) {
             return Err(AppError::PolicyBlocked(reasons));
         }
-        let profile = pick_profile(&v.clips);
+        let profile = profile_data(&v.clips);
         let clips = pick_clips(v.clips);
         if clips.is_empty() {
             return Err(AppError::PolicyBlocked(vec![format!("a voz de {} não tem gravações utilizáveis", v.name)]));
         }
         let ids = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
         let key = format!("p{}-{ids}-{}", &v.id.simple().to_string()[..8], profile_tag(&profile));
-        return Ok((c.id, key, clips, profile, Some(v.name)));
+        return Ok((c.id, key, clips, profile, Some(v.name), None));
     }
+    check_own_voice(st, u, &c, text).await?;
+    let version = super::evolve::current(st, c.id, pinned).await?;
+    let all = load_own_clips(st, c.id, version.as_ref()).await?;
+    let profile = profile_data(&all);
+    let clips = pick_clips(all);
+    if clips.is_empty() {
+        return Err(AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para a Aura falar com ela".into()]));
+    }
+    let key = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
+    let key = format!("{key}-{}", profile_tag(&profile));
+    Ok((c.id, key, clips, profile, None, version.map(|v| v.id)))
+}
+
+/// A voz do dono só sai com identidade verificada e consentimento de voz em vigor.
+pub async fn check_own_voice(st: &AppState, u: &crate::auth::User, c: &super::clone::Clone, text: &str) -> AppResult<()> {
     let consent: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM consents WHERE clone_id = $1 AND modality = $2 AND revoked_at IS NULL AND terms_version = $3",
     )
@@ -192,6 +219,12 @@ async fn prepare(
     }) {
         return Err(AppError::PolicyBlocked(reasons));
     }
+    Ok(())
+}
+
+/// Os trechos do dono. Com uma versão do perfil, só os dela e os que a pessoa marcou
+/// depois; assim a voz fica igual enquanto a versão for a mesma.
+pub async fn load_own_clips(st: &AppState, clone_id: Uuid, version: Option<&super::evolve::Version>) -> AppResult<Vec<Clip>> {
     type Row = (Uuid, Vec<u8>, Option<String>, String, Option<bool>, Option<bool>, bool);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, data, transcript, source, (meta->>'use')::bool, meta->>'speaker' = 'other',
@@ -200,21 +233,32 @@ async fn prepare(
          ORDER BY (meta->>'use')::bool IS TRUE DESC, created_at ASC
          LIMIT 120",
     )
-    .bind(c.id)
+    .bind(clone_id)
     .fetch_all(&st.db)
     .await?;
     let all: Vec<Clip> = rows
         .into_iter()
         .map(|(id, data, transcript, source, chosen, other, recent)| Clip { id, data, transcript, source, chosen, other: other == Some(true), recent })
         .collect();
-    let profile = pick_profile(&all);
-    let clips = pick_clips(all);
-    if clips.is_empty() {
-        return Err(AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para a Aura falar com ela".into()]));
-    }
-    let key = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
-    let key = format!("{key}-{}", profile_tag(&profile));
-    Ok((c.id, key, clips, profile, None))
+    Ok(match version {
+        Some(v) => of_version(all, &v.clip_ids),
+        None => all,
+    })
+}
+
+/// Sem nenhum trecho da versão (apagados ou desmarcados), vale a lista toda.
+fn of_version(all: Vec<Clip>, ids: &[Uuid]) -> Vec<Clip> {
+    let picked: Vec<Clip> = all
+        .iter()
+        .filter(|c| c.chosen != Some(false) && !c.other && (c.chosen == Some(true) || ids.contains(&c.id)))
+        .cloned()
+        .map(|c| Clip { chosen: None, recent: false, ..c })
+        .collect();
+    if picked.is_empty() { all } else { picked }
+}
+
+fn profile_data(clips: &[Clip]) -> Vec<Vec<u8>> {
+    pick_profile(clips).into_iter().map(|c| c.data).collect()
 }
 
 /// Parte da chave da voz: muda quando o perfil muda (e o serviço recalcula).
@@ -232,7 +276,7 @@ fn unavailable(e: anyhow::Error) -> AppError {
 pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<SayBody>) -> AppResult<axum::response::Response> {
     use axum::http::header;
     let text = b.text.trim();
-    let (clone_id, key, clips, profile, voice_name) = prepare(&st, &u, text, b.voice).await?;
+    let (clone_id, key, clips, profile, voice_name, _) = prepare(&st, &u, text, b.voice, b.version).await?;
     let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
@@ -258,7 +302,7 @@ pub async fn say(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Jso
 pub async fn stream(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<SayBody>) -> AppResult<axum::response::Response> {
     use axum::http::header;
     let text = b.text.trim();
-    let (clone_id, key, clips, profile, voice_name) = prepare(&st, &u, text, b.voice).await?;
+    let (clone_id, key, clips, profile, voice_name, version) = prepare(&st, &u, text, b.voice, b.version).await?;
     let refs: Vec<(&[u8], Option<&str>)> = clips.iter().map(|c| (c.data.as_slice(), c.transcript.as_deref())).collect();
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
     let cid = clone_id.to_string();
@@ -275,6 +319,8 @@ pub async fn stream(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): 
     axum::response::Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header("x-sample-rate", rate)
+        // Nulo = ainda sem versão: a ligação segue assim até o fim.
+        .header("x-voice-version", version.unwrap_or_default().to_string())
         .body(axum::body::Body::from_stream(res.bytes_stream()))
         .map_err(|e| AppError::Other(e.into()))
 }
@@ -339,7 +385,8 @@ pub async fn turn(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Js
             // Guarda as 300 falas mais novas (~30 min): material para o treino da voz.
             sqlx::query(
                 "DELETE FROM media_references WHERE id IN (
-                     SELECT id FROM media_references WHERE clone_id = $1 AND source = $2
+                     SELECT id FROM media_references m WHERE clone_id = $1 AND source = $2
+                       AND NOT EXISTS (SELECT 1 FROM voice_versions v WHERE v.clone_id = $1 AND m.id = ANY(v.clip_ids))
                      ORDER BY created_at DESC OFFSET 300)",
             )
             .bind(c.id)
@@ -381,10 +428,10 @@ pub async fn transcribe(State(st): State<AppState>, AuthUser(_u): AuthUser, Json
 const SOURCE: &str = "calls";
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn wav(secs: f32) -> Vec<u8> {
+    pub fn wav(secs: f32) -> Vec<u8> {
         let rate = 16000u32;
         let n = (secs * rate as f32) as u32;
         let mut v = Vec::new();
@@ -432,6 +479,18 @@ mod tests {
         with.push(chosen);
         assert_eq!(pick_profile(&with).len(), 1);
         assert!(pick_profile(&[clip("calls", 1.0, "curto")]).is_empty());
+    }
+
+    #[test]
+    fn version_freezes_the_voice_but_honors_later_choices() {
+        let mut v: Vec<Clip> = (0..5).map(|i| clip("calls", 4.0, &format!("fala {i}"))).collect();
+        v[0].recent = true; // na versão: fica, mesmo recente
+        v[1].chosen = Some(false); // na versão, mas desmarcado depois
+        v[2].chosen = Some(true); // fora da versão, marcado depois
+        let ids = [v[0].id, v[1].id, v[3].id];
+        let got: Vec<Uuid> = pick_profile(&of_version(v.clone(), &ids)).iter().map(|c| c.id).collect();
+        assert_eq!(got, vec![v[0].id, v[2].id, v[3].id]);
+        assert_eq!(of_version(v, &[Uuid::new_v4()]).len(), 1); // só o marcado
     }
 
     #[test]

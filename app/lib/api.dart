@@ -251,14 +251,16 @@ class Api {
   /// Uma frase na voz clonada, em PCM 16 bits mono que chega em pedaços enquanto
   /// a voz é gerada. Erros (sem amostra, identidade, consentimento) viram ApiException.
   /// `voice`: id da voz de outra pessoa (com consentimento); sem ele, a sua.
-  Future<({int rate, Stream<Uint8List> chunks})> liveStream(
+  /// `version`: a versão do perfil com que a ligação começou, para a voz não mudar no meio.
+  Future<({int rate, String? version, Stream<Uint8List> chunks})> liveStream(
     String text, {
     String? voice,
+    String? version,
     Duration timeout = const Duration(seconds: 30),
   }) async {
     final req = http.Request('POST', Uri.parse('$apiUrl/clone/live/stream'))
       ..headers.addAll({..._headers, 'Content-Type': 'application/json'})
-      ..body = jsonEncode({'text': text, 'voice': ?voice});
+      ..body = jsonEncode({'text': text, 'voice': ?voice, 'version': ?version});
     final res = await _http.send(req).timeout(timeout);
     if (res.statusCode >= 400) {
       throw ApiException(
@@ -270,7 +272,11 @@ class Api {
       );
     }
     final rate = int.tryParse(res.headers['x-sample-rate'] ?? '') ?? 24000;
-    return (rate: rate, chunks: res.stream.map(Uint8List.fromList));
+    return (
+      rate: rate,
+      version: res.headers['x-voice-version'],
+      chunks: res.stream.map(Uint8List.fromList),
+    );
   }
 
   static String _errorMessage(String body, String fallback) {
@@ -486,6 +492,13 @@ class Api {
   /// Separa a voz da pessoa da de quem estava junto nos trechos ainda não vistos.
   Future<Map<String, dynamic>> sortVoices() async =>
       (await _send('POST', '/clone/voice/sort') as Map).cast<String, dynamic>();
+
+  /// Confere as falas novas e atualiza o perfil da voz se ele melhorar.
+  Future<void> refreshVoice() => _send('POST', '/clone/voice/refresh');
+  Future<List<VoiceVersion>> voiceVersions() async =>
+      (await _send('GET', '/clone/voice/versions') as List)
+          .map((j) => VoiceVersion.fromJson(j))
+          .toList();
   Future<Uint8List> referenceData(String id) async {
     final res = await _http.get(
       Uri.parse('$apiUrl/clone/references/$id/data'),

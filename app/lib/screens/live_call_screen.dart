@@ -127,6 +127,14 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
   Conversation? _conversation;
   final _started = DateTime.now();
 
+  /// Versão do perfil da voz que atendeu: vale até o fim da ligação.
+  String? _voiceVersion;
+
+  /// A fala atual começou por cima da voz da Aura: o áudio pode ter eco dela, que
+  /// soa como a pessoa, então não entra no treino da voz.
+  bool _overAura = false;
+  Future<void> _lastTurn = Future.value();
+
   /// Frases faladas em ordem; cada uma é gerada e posta na fila do áudio.
   Future<void> _chain = Future.value();
 
@@ -146,6 +154,11 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     _tick?.cancel();
     _sub?.cancel();
     _audio.stop();
+    // Entre uma ligação e outra, as falas novas podem melhorar o perfil da voz.
+    if (widget.voice == null && _history.isNotEmpty) {
+      final api = widget.api;
+      unawaited(_lastTurn.then((_) => api.refreshVoice()).catchError((_) {}));
+    }
     super.dispose();
   }
 
@@ -205,6 +218,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         timeout: const Duration(minutes: 4),
       );
       rate = voice.rate;
+      _voiceVersion = voice.version;
       final b = BytesBuilder(copy: false);
       await for (final c in voice.chunks) {
         b.add(c);
@@ -339,16 +353,16 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     }
     _set(() => _heard = '');
     if (text.isEmpty) {
+      _overAura = false;
       _set(() => _phase = _Phase.listening);
       return;
     }
     // Sua fala vira amostra de voz e de fala para o clone (sem segurar a ligação).
     // Com a voz de outra pessoa, quem fala pode ser ela: a API não guarda nada.
-    unawaited(
-      widget.api
-          .liveTurn(text, turn.record, voice: widget.voice?.id)
-          .catchError((_) {}),
-    );
+    _lastTurn = widget.api
+        .liveTurn(text, _overAura ? null : turn.record, voice: widget.voice?.id)
+        .catchError((_) {});
+    _overAura = false;
     _history.add((role: 'user', content: text));
     _turnEnded = DateTime.now();
     _respond(++_gen, text);
@@ -356,6 +370,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
 
   void _interrupt() {
     _gen++;
+    _overAura = true;
     _audio.stopPlaying();
     _chain = Future.value();
     _lastPlay = Future.value(true);
@@ -473,7 +488,9 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         final voice = await widget.api.liveStream(
           sentence,
           voice: widget.voice?.id,
+          version: _voiceVersion,
         );
+        _voiceVersion ??= voice.version;
         final pending = BytesBuilder(copy: false);
         // Segura ~0,3 s no começo de cada frase para não picotar.
         // Na nuvem a voz sai com pouca folga (RTF 0,7 a 1,0): segura mais antes de tocar.

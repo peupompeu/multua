@@ -10,6 +10,7 @@ pub mod chat;
 pub mod clone;
 mod connectors;
 mod consent;
+mod evolve;
 mod integrations;
 mod interview;
 mod live;
@@ -68,6 +69,8 @@ pub fn router(state: AppState) -> Router {
         .route("/clone/references/{id}", delete(media::delete_reference).patch(media::choose_reference))
         .route("/clone/references/{id}/data", get(media::reference_data))
         .route("/clone/voice/sort", post(media::sort_voices))
+        .route("/clone/voice/refresh", post(evolve::refresh))
+        .route("/clone/voice/versions", get(evolve::versions))
         // Canais
         .route("/channels", get(integrations::catalog))
         .route("/clone/integrations", get(integrations::list).post(integrations::connect))

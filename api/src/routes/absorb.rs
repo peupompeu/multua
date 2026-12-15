@@ -267,7 +267,7 @@ pub async fn voice(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): J
             "reason": "a gravação não bateu com a frase; tente de novo num lugar silencioso" })));
     }
 
-    // Leitura: uma referência por frase (regravar substitui). Ligações: mantém as 30 mais recentes.
+    // Leitura: uma referência por frase (regravar substitui). Ligações: mantém as 300 mais recentes.
     if let Some(pid) = &external_id {
         sqlx::query("DELETE FROM media_references WHERE clone_id = $1 AND source = 'voice_reading' AND external_id = $2")
             .bind(c.id)
@@ -292,8 +292,9 @@ pub async fn voice(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): J
     if b.source == "calls" {
         sqlx::query(
             "DELETE FROM media_references WHERE id IN (
-                 SELECT id FROM media_references WHERE clone_id = $1 AND source = 'calls'
-                 ORDER BY created_at DESC OFFSET 30)",
+                 SELECT id FROM media_references m WHERE clone_id = $1 AND source = 'calls'
+                   AND NOT EXISTS (SELECT 1 FROM voice_versions v WHERE v.clone_id = $1 AND m.id = ANY(v.clip_ids))
+                 ORDER BY created_at DESC OFFSET 300)",
         )
         .bind(c.id)
         .execute(&st.db)

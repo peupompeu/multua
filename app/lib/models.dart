@@ -239,6 +239,18 @@ class MediaReference {
   );
 }
 
+/// Uma atualização do perfil da voz: a semelhança com a voz real antes e depois,
+/// medidas com as mesmas frases.
+class VoiceVersion {
+  VoiceVersion.fromJson(Map<String, dynamic> j)
+    : seconds = (j['seconds'] as num).toDouble(),
+      before = (j['before'] as num).toDouble(),
+      similarity = (j['similarity'] as num).toDouble(),
+      createdAt = DateTime.parse(j['created_at']).toLocal();
+  final double seconds, before, similarity;
+  final DateTime createdAt;
+}
+
 DateTime? _date(dynamic v) => v == null ? null : DateTime.parse(v).toLocal();
 
 /// Uma fonte de onde o clone absorve o jeito da pessoa.

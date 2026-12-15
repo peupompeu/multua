@@ -404,23 +404,50 @@ pub async fn reference_data(State(st): State<AppState>, AuthUser(u): AuthUser, P
 /// misturado, o áudio guardado passa a ter só as partes dela.
 pub async fn sort_voices(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<serde_json::Value>> {
     let c = require_clone(&st, u.id).await?;
+    let Sorted { own, other, mixed } = sort_new(&st, c.id, 40).await?;
+    let out = json!({ "own": own, "other": other, "mixed": mixed });
+    auth::audit(&st.db, Some(u.id), "media.voice.sort", Some(c.id.to_string()), out.clone()).await;
+    Ok(Json(out))
+}
+
+#[derive(Default)]
+pub struct Sorted {
+    pub own: i32,
+    pub other: i32,
+    pub mixed: i32,
+}
+
+impl Sorted {
+    pub fn total(&self) -> i32 {
+        self.own + self.other + self.mixed
+    }
+}
+
+/// Confere até `limit` trechos ainda não medidos: de quem é a voz e quanto ruído há.
+pub async fn sort_new(st: &AppState, clone_id: Uuid, limit: i64) -> AppResult<Sorted> {
     let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
+    let mut n = Sorted::default();
+    // Como é a voz da pessoa: o que ela marcou, a leitura guiada (que ela gravou
+    // sozinha) e o que já passou na conferência, nesta ordem.
     let owner: Vec<(Vec<u8>,)> = sqlx::query_as(
-        "SELECT data FROM media_references WHERE clone_id = $1 AND kind = 'voice' AND (meta->>'use')::bool IS TRUE
-         ORDER BY created_at DESC LIMIT 8",
+        "SELECT data FROM media_references WHERE clone_id = $1 AND kind = 'voice' AND (meta->>'use')::bool IS NOT FALSE
+           AND ((meta->>'use')::bool IS TRUE OR source = 'voice_reading' OR meta->>'speaker' = 'own')
+           AND meta->>'speaker' IS DISTINCT FROM 'other'
+         ORDER BY (meta->>'use')::bool IS TRUE DESC, source = 'voice_reading' DESC, created_at DESC LIMIT 8",
     )
-    .bind(c.id)
+    .bind(clone_id)
     .fetch_all(&st.db)
     .await?;
     let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, data FROM media_references WHERE clone_id = $1 AND kind = 'voice' AND NOT meta ? 'speaker'
-         ORDER BY created_at DESC LIMIT 40",
+        "SELECT id, data FROM media_references WHERE clone_id = $1 AND kind = 'voice' AND NOT meta ? 'snr_db'
+         ORDER BY created_at DESC LIMIT $2",
     )
-    .bind(c.id)
+    .bind(clone_id)
+    .bind(limit)
     .fetch_all(&st.db)
     .await?;
     if rows.is_empty() {
-        return Ok(Json(json!({ "own": 0, "other": 0, "mixed": 0 })));
+        return Ok(n);
     }
     let owner: Vec<Vec<u8>> = owner.into_iter().map(|(d,)| d).collect();
     let clips: Vec<Vec<u8>> = rows.iter().map(|(_, d)| d.clone()).collect();
@@ -428,34 +455,35 @@ pub async fn sort_voices(State(st): State<AppState>, AuthUser(u): AuthUser) -> A
         .voice_speakers(&owner, &clips)
         .await
         .map_err(|e| AppError::Unavailable(format!("a separação de vozes não respondeu: {}", e.to_string().chars().take(160).collect::<String>())))?;
-    let (mut own, mut other, mut mixed) = (0, 0, 0);
     for ((id, _), r) in rows.iter().zip(results) {
         let score = r["score"].as_f64().unwrap_or(0.0);
         let own_wav = r["own_wav_b64"].as_str().and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok());
         let speaker = if r["other"].as_bool() == Some(true) {
-            other += 1;
+            n.other += 1;
             "other"
         } else if own_wav.is_some() {
-            mixed += 1;
+            n.mixed += 1;
             "mixed"
         } else {
-            own += 1;
+            n.own += 1;
             "own"
         };
-        let meta = json!({ "speaker": speaker, "speaker_score": (score * 1000.0).round() / 1000.0, "trimmed": own_wav.is_some() });
+        let mut meta = json!({ "speaker": speaker, "speaker_score": (score * 1000.0).round() / 1000.0, "trimmed": own_wav.is_some() });
+        if r["snr_db"].is_f64() {
+            meta["snr_db"] = r["snr_db"].clone();
+        }
         sqlx::query(
             "UPDATE media_references SET meta = meta || $3, data = coalesce($4, data), mime = CASE WHEN $4 IS NULL THEN mime ELSE 'audio/wav' END
              WHERE id = $1 AND clone_id = $2",
         )
         .bind(id)
-        .bind(c.id)
+        .bind(clone_id)
         .bind(meta)
         .bind(own_wav)
         .execute(&st.db)
         .await?;
     }
-    auth::audit(&st.db, Some(u.id), "media.voice.sort", Some(c.id.to_string()), json!({ "own": own, "other": other, "mixed": mixed })).await;
-    Ok(Json(json!({ "own": own, "other": other, "mixed": mixed })))
+    Ok(n)
 }
 
 pub async fn delete_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<serde_json::Value>> {

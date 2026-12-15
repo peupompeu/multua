@@ -71,6 +71,21 @@ def sort_clips(embed: Embed, background: np.ndarray, owner: list[np.ndarray], cl
     return out
 
 
+def centroid(embed: Embed, background: np.ndarray, clips: list[np.ndarray]) -> np.ndarray:
+    """O timbre médio de vários áudios, já sem o fundo."""
+    return _unit(np.mean([_unit(embed(a) - background) for a in clips], axis=0))
+
+
+def snr_db(a: np.ndarray) -> float:
+    """Distância entre as partes altas (fala) e baixas (fundo) do trecho, em dB."""
+    n = int(0.03 * SR)
+    if len(a) < n * 10:
+        return 0.0
+    frames = a[: len(a) // n * n].reshape(-1, n)
+    level = 20 * np.log10(np.sqrt(np.mean(frames**2, axis=1)) + 1e-5)
+    return round(float(np.percentile(level, 90) - np.percentile(level, 10)), 1)
+
+
 def cut(a: np.ndarray, spans: list[tuple[int, int]]) -> np.ndarray:
     """Só as partes da pessoa, com uma pausa curta entre elas."""
     gap = np.zeros(int(0.15 * SR), dtype=np.float32)
