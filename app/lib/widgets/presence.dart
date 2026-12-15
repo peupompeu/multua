@@ -6,7 +6,7 @@ import 'living_ink.dart';
 /// Estado do clone, que muda o comportamento da presença.
 enum PresenceState { idle, thinking, learning, empty }
 
-/// A "presença" do clone: a tinta viva da pessoa num disco de papel. Pensando,
+/// A "presença" do clone: a tinta viva da pessoa, luminosa sobre o preto. Pensando,
 /// a pintura corre mais depressa; aprendendo, solta respingos; sem treino, só
 /// os fios aparecem, sem pigmento.
 class ClonePresence extends StatefulWidget {
@@ -16,7 +16,7 @@ class ClonePresence extends StatefulWidget {
     this.state = PresenceState.idle,
     this.initials,
     this.seed,
-    this.paper = true,
+    this.paper = false,
   });
   final double size;
   final PresenceState state;

@@ -14,7 +14,7 @@ class LivingInk extends StatefulWidget {
     this.energy = 0.25,
     this.ink = 1,
     this.splash = 0,
-    this.paper = true,
+    this.paper = false,
     this.bleed = false,
     this.mood,
   });

@@ -327,7 +327,7 @@ void main() {
         d = max(length(u) - r1, r1 * .9 - length(u - vec2(0., r1 * .5)));
         ds = max(length(us) - r1, r1 * .9 - length(us - vec2(0., r1 * .5)));
       }
-      col *= 1. - .30 * ap * smoothstep(.02, -.004, ds);
+      col *= 1. - .30 * ap * uPaper * smoothstep(.02, -.004, ds);
       vec3 sc = i == 0 || i == 4 ? vec3(.08, .13, .38)
               : (i == 1 || i == 5 ? vec3(.13, .32, .72)
               : (i == 2 ? vec3(.12, .44, .60) : vec3(.46, .68, .88)));
@@ -434,13 +434,17 @@ void main() {
   // --- Saída ---------------------------------------------------------------
   // Papel: a pintura como ela é. Escuro: o pigmento vira luz, o nanquim vira
   // tinta branca, e o fundo fica transparente.
-  vec3 rel = clamp(col / paper, 0., 1.);
-  float mx = max(rel.r, max(rel.g, rel.b));
-  float mi = min(rel.r, min(rel.g, rel.b));
-  float a = pow(1. - mi, .85);
-  float sat = (mx - mi) / max(mx, .001);
-  vec3 tint = mix(vec3(1.), rel / max(mx, .001), clamp(sat * 2.4, 0., 1.));
-  tint = mix(tint, vec3(1.), .08);
+  // No escuro, lê quanto de cada cor a tinta absorveu e devolve o oposto em
+  // luz: o que no papel seria amarelo ralo aqui acende amarelo vivo.
+  vec3 rel = clamp(col / paper, .002, 1.);
+  vec3 ab = -log(rel);
+  float amx = max(ab.r, max(ab.g, ab.b));
+  float ami = min(ab.r, min(ab.g, ab.b));
+  float sat = (amx - ami) / max(amx, .001);
+  vec3 hue = (amx - ab) / max(amx - ami, .001);
+  vec3 tint = mix(vec3(1.), hue, clamp(sat * 1.6, 0., 1.));
+  tint = mix(tint, vec3(1.), .10 + .25 * smoothstep(1.2, 3., ami));
+  float a = 1. - exp(-amx * 2.0);
   vec4 dark = vec4(tint * a, a);
   // Sem sangrar, o papel é um disco de borda rasgada.
   float deckle = (vn(vec3(pd * 9., 5.)) - .5) * .018 +

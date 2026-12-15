@@ -178,7 +178,7 @@ class _Mark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // A tinta viva da marca, num disco de papel.
+    // A tinta viva da marca.
     return const Center(
       child: SizedBox.square(dimension: 248, child: LivingInk()),
     );

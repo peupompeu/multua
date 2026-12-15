@@ -25,7 +25,7 @@ void main() {
                 ClonePresence(size: 200, state: PresenceState.thinking),
                 ClonePresence(size: 200, state: PresenceState.learning),
                 ClonePresence(size: 200, state: PresenceState.empty),
-                ClonePresence(size: 200, paper: false),
+                ClonePresence(size: 200, paper: true),
                 ClonePresence(size: 46),
               ],
             ),
