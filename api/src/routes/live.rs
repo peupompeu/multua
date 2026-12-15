@@ -32,6 +32,8 @@ pub struct Clip {
     pub chosen: Option<bool>,
     /// A separação de vozes achou outra pessoa neste trecho.
     pub other: bool,
+    /// Gravado há pouco (na ligação em curso, por exemplo).
+    pub recent: bool,
 }
 
 /// Duração de um WAV PCM pelo cabeçalho (0 se não der para ler).
@@ -92,7 +94,12 @@ pub fn pick_clips(mut clips: Vec<Clip>) -> Vec<Clip> {
     // Se a pessoa marcou trechos, a voz sai só deles; os desmarcados nunca entram.
     let any_chosen = clips.iter().any(|c| c.chosen == Some(true));
     clips.retain(|c| if any_chosen { c.chosen == Some(true) } else { c.chosen != Some(false) && !c.other });
-    // Estável: em empate, fica a ordem de chegada (mais novos primeiro).
+    // A referência não pode mudar no meio da ligação (cada fala nova da pessoa vira
+    // trecho): os recentes só entram se não houver outros.
+    if clips.iter().any(|c| !c.recent) {
+        clips.retain(|c| !c.recent);
+    }
+    // Estável: em empate, fica a ordem de chegada (mais antigos primeiro).
     clips.sort_by(|a, b| clip_score(b).partial_cmp(&clip_score(a)).unwrap_or(std::cmp::Ordering::Equal));
     let mut out = Vec::new();
     let mut total = 0.0;
@@ -158,11 +165,12 @@ async fn prepare(
     }) {
         return Err(AppError::PolicyBlocked(reasons));
     }
-    type Row = (Uuid, Vec<u8>, Option<String>, String, Option<bool>, Option<bool>);
+    type Row = (Uuid, Vec<u8>, Option<String>, String, Option<bool>, Option<bool>, bool);
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, data, transcript, source, (meta->>'use')::bool, meta->>'speaker' = 'other' FROM media_references
+        "SELECT id, data, transcript, source, (meta->>'use')::bool, meta->>'speaker' = 'other',
+                created_at > now() - interval '30 minutes' FROM media_references
          WHERE clone_id = $1 AND kind = 'voice'
-         ORDER BY (meta->>'use')::bool IS TRUE DESC, created_at DESC
+         ORDER BY (meta->>'use')::bool IS TRUE DESC, created_at ASC
          LIMIT 120",
     )
     .bind(c.id)
@@ -170,7 +178,7 @@ async fn prepare(
     .await?;
     let clips = pick_clips(
         rows.into_iter()
-            .map(|(id, data, transcript, source, chosen, other)| Clip { id, data, transcript, source, chosen, other: other == Some(true) })
+            .map(|(id, data, transcript, source, chosen, other, recent)| Clip { id, data, transcript, source, chosen, other: other == Some(true), recent })
             .collect(),
     );
     if clips.is_empty() {
@@ -360,7 +368,7 @@ mod tests {
     }
 
     fn clip(source: &str, secs: f32, t: &str) -> Clip {
-        Clip { id: Uuid::new_v4(), data: wav(secs), transcript: Some(t.into()), source: source.into(), chosen: None, other: false }
+        Clip { id: Uuid::new_v4(), data: wav(secs), transcript: Some(t.into()), source: source.into(), chosen: None, other: false, recent: false }
     }
 
     #[test]
@@ -387,6 +395,13 @@ mod tests {
         let mut o = clip("calls", 4.0, "outra pessoa");
         o.other = true;
         assert!(pick_clips(vec![o, clip("calls", 4.0, "eu")]).iter().all(|c| !c.other));
+        // Trecho da ligação em curso não troca a referência, se houver outros.
+        let mut r = clip("calls", 4.0, "Agora sim?!");
+        r.recent = true;
+        assert!(pick_clips(vec![r, clip("voice_reading", 4.0, "antigo")]).iter().all(|c| !c.recent));
+        let mut r = clip("calls", 4.0, "só tem este");
+        r.recent = true;
+        assert_eq!(pick_clips(vec![r]).len(), 1);
         let mut b = clip("voice_reading", 3.0, "esta sim");
         b.chosen = Some(true);
         let picked = pick_clips(vec![clip("calls", 4.0, "Sério?!"), b]);

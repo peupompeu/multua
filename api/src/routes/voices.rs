@@ -486,7 +486,7 @@ pub async fn load_active(st: &AppState, clone_id: Uuid, id: Uuid, usage: VoiceUs
     let clips = rows
         .into_iter()
         // Para a nota da referência, o consentimento conta como leitura, igual às frases.
-        .map(|(id, data, transcript)| Clip { id, data, transcript, source: "voice_reading".into(), chosen: None, other: false })
+        .map(|(id, data, transcript)| Clip { id, data, transcript, source: "voice_reading".into(), chosen: None, other: false, recent: false })
         .collect();
     Ok(ActiveVoice { id, name, clips })
 }

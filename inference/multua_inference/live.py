@@ -65,6 +65,9 @@ def _cuda_available() -> bool:
     return True
 
 
+SEED = int(os.environ.get("LIVE_TTS_SEED", "1234"))
+TEMPERATURE = float(os.environ.get("LIVE_TTS_TEMPERATURE", "0.6"))
+
 DEFAULT_MODELS = {
     "mlx": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-6bit",
     "cuda": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
@@ -217,8 +220,14 @@ class LiveVoice:
         # Sem a transcrição da referência, só o timbre (x-vector) é copiado.
         kwargs = {"ref_text": ref_text} if ref_text else {"xvec_only": True}
         with self._gen:
+            # Semente fixa e temperatura mais baixa: com a amostragem padrão (0,9) o
+            # timbre variava de uma frase para outra.
+            import torch
+
+            torch.manual_seed(SEED)
             for chunk, sr, _timing in model.generate_voice_clone_streaming(
-                text=text, language=language, ref_audio=str(path), chunk_size=self.chunk_steps, **kwargs
+                text=text, language=language, ref_audio=str(path), chunk_size=self.chunk_steps,
+                temperature=TEMPERATURE, **kwargs
             ):
                 a = _to_numpy(chunk)
                 if a.size:
