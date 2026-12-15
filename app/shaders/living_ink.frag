@@ -456,6 +456,11 @@ void main() {
   float sh_ = sin(uHue);
   vec3 kk = vec3(.57735);
   tint = tint * ch + cross(kk, tint) * sh_ + kk * dot(kk, tint) * (1. - ch);
+  // O branco não tem matiz para girar: com cor escolhida, ele é tingido.
+  vec3 dye = vec3(1., .30, .55);
+  dye = dye * ch + cross(kk, dye) * sh_ + kk * dot(kk, dye) * (1. - ch);
+  float gray = 1. - clamp(sat * 1.6, 0., 1.);
+  tint = mix(tint, mix(dye, vec3(1.), .25), gray * .85 * smoothstep(0., .08, abs(uHue)));
   tint = clamp(tint, 0., 1.);
   vec4 dark = vec4(tint * a, a);
   float pa = 1.;

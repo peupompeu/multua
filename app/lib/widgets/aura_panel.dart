@@ -101,7 +101,11 @@ class _Swatch extends StatelessWidget {
 
   /// Mesmo giro do shader: em torno do eixo cinza do RGB.
   Color get _color {
-    final c = _base[aura.style]!;
+    // O nanquim é branco; com cor escolhida, a tinta é tingida (como no
+    // shader), a partir de um rosa.
+    final c = aura.style == AuraStyle.nanquim && aura.hue != 0
+        ? const Color(0xFFFF6E9A)
+        : _base[aura.style]!;
     final a = aura.hue * 2 * pi;
     final co = cos(a), si = sin(a);
     const k = 0.57735;
