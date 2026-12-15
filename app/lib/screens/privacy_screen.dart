@@ -6,7 +6,7 @@ import '../theme.dart';
 import '../widgets/ui.dart';
 
 const _modalities = [
-  ('voice', 'Voz', 'Falar com a sua voz clonada'),
+  ('voice', 'Voz', 'Sua Aura fala com a sua voz'),
   ('image', 'Imagem', 'Criar fotos com o seu rosto'),
   ('video', 'Vídeo', 'Vídeos seus falando um texto'),
   (
@@ -327,13 +327,13 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
           index: 4,
           child: Panel(
             eyebrow: 'Sempre',
-            title: 'Regras que o clone segue',
+            title: 'Regras que a Aura segue',
             child: Column(
               children: [
                 for (final (t, d) in const [
                   (
                     'Admite que é IA',
-                    'Se alguém perguntar com sinceridade, ele diz que é o seu clone digital.',
+                    'Se alguém perguntar com sinceridade, ela diz que é a sua Aura, a sua versão digital.',
                   ),
                   (
                     'Rascunho por padrão',
@@ -390,7 +390,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
           child: TextButton(
             onPressed: _reset,
             style: TextButton.styleFrom(foregroundColor: MultuaColors.error),
-            child: const Text('Apagar meu clone e começar do zero'),
+            child: const Text('Apagar minha Aura e começar do zero'),
           ),
         ),
       ],
@@ -402,7 +402,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Apagar seu clone?'),
+        title: const Text('Apagar sua Aura?'),
         content: const SizedBox(
           width: 440,
           child: Text(

@@ -24,7 +24,7 @@ Future<bool> confirmSource(BuildContext context, AbsorbSource s) async {
       'Mensagens recebidas e anexos não são lidos. O macOS pode pedir Acesso Total ao Disco.',
     ),
     'voice_reading' => (
-      'Você lê frases curtas em voz alta. A gravação vira referência para a voz do clone.',
+      'Você lê frases curtas em voz alta. A gravação vira referência para a voz da sua Aura.',
       'Nada é gravado fora da leitura.',
     ),
     'calls' => (
@@ -36,7 +36,7 @@ Future<bool> confirmSource(BuildContext context, AbsorbSource s) async {
       'A câmera só liga durante o escaneamento.',
     ),
     'handwriting' => (
-      'Você envia fotos de páginas escritas à mão por você e copia o texto de cada uma. O clone recorta letras e palavras reais da sua letra para escrever textos novos.',
+      'Você envia fotos de páginas escritas à mão por você e copia o texto de cada uma. A Aura recorta letras e palavras reais da sua letra para escrever textos novos.',
       'Use só a sua letra, ou a de quem consentiu. Assinaturas e rubricas nunca são reproduzidas.',
     ),
     'photos' => (
@@ -63,7 +63,7 @@ Future<bool> confirmSource(BuildContext context, AbsorbSource s) async {
             if (s.biometric) ...[
               const SizedBox(height: 14),
               const Text(
-                'Voz, rosto e letra são dados pessoais sensíveis. Usamos só para o seu clone, com o seu consentimento, e você pode apagar tudo a qualquer momento em Esquecer.',
+                'Voz, rosto e letra são dados pessoais sensíveis. Usamos só para a sua Aura, com o seu consentimento, e você pode apagar tudo a qualquer momento em Esquecer.',
                 style: TextStyle(color: MultuaColors.muted, fontSize: 13),
               ),
             ],

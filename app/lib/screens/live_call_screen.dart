@@ -165,7 +165,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
       _sub = _audio.events.listen(_onEvent);
       _echoCancel = await _audio.start();
       if (!_echoCancel) {
-        _voiceNote = 'Este Mac não aceitou o cancelamento de eco; para interromper o clone, use fone.';
+        _voiceNote = 'Este Mac não aceitou o cancelamento de eco; para interromper a Aura, use fone.';
       }
       _tick = Timer.periodic(
         const Duration(milliseconds: 120),

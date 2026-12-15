@@ -139,8 +139,8 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
       children: [
         PageHeader(
           eyebrow: 'Canais',
-          title: 'Onde o clone atua',
-          lead: 'Conecte suas contas. Por padrão o clone só prepara rascunhos e você aprova antes de sair qualquer coisa.',
+          title: 'Onde a Aura atua',
+          lead: 'Conecte suas contas. Por padrão a Aura só prepara rascunhos e você aprova antes de sair qualquer coisa.',
           trailing: Pill('$connected de ${_catalog.length} conectados'),
         ),
         const SizedBox(height: 28),

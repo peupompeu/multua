@@ -150,8 +150,8 @@ class _TodayScreenState extends State<TodayScreen> {
                     const SizedBox(height: 12),
                     Text(
                       clone.isReady
-                          ? '${clone.displayName} está pronto para falar por você.'
-                          : '${clone.displayName} ainda está aprendendo quem você é.',
+                          ? 'Sua Aura está pronta para falar por você.'
+                          : 'Sua Aura ainda está aprendendo quem você é.',
                       style: MultuaType.pageTitle.copyWith(fontSize: 34),
                     ),
                     const SizedBox(height: 12),
@@ -194,7 +194,7 @@ class _TodayScreenState extends State<TodayScreen> {
                           ),
                           onPressed: () => widget.go(Section.chat),
                           icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                          label: const Text('Falar com o clone'),
+                          label: const Text('Falar com a Aura'),
                         ),
                       ],
                     ),
@@ -256,7 +256,7 @@ class _TodayScreenState extends State<TodayScreen> {
             builder: (context, c) {
               final journey = Panel(
                 eyebrow: '$doneCount de ${steps.length}',
-                title: 'Jornada do clone',
+                title: 'Jornada da Aura',
                 action: SizedBox(
                   width: 96,
                   child: ClipRRect(
@@ -324,7 +324,7 @@ class _TodayScreenState extends State<TodayScreen> {
                     ),
                     child: connected == 0
                         ? const Text(
-                            'Conecte um canal e o clone começa a preparar respostas para você aprovar.',
+                            'Conecte um canal e a Aura começa a preparar respostas para você aprovar.',
                             style: TextStyle(color: MultuaColors.muted),
                           )
                         : Column(
