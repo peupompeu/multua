@@ -281,7 +281,7 @@ class _Sidebar extends StatelessWidget {
   final ValueChanged<Section> onSelect;
 
   static const groups = [
-    ('O clone', [Section.today, Section.train, Section.chat]),
+    ('A Aura', [Section.today, Section.train, Section.chat]),
     ('No mundo', [Section.approvals, Section.channels, Section.studio]),
     ('Você', [Section.privacy, Section.settings]),
   ];

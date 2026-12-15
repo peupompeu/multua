@@ -183,7 +183,7 @@ class _ChatScreenState extends State<ChatScreen> {
           const PageHeader(
             eyebrow: 'Conversar',
             title: 'Ainda não dá para conversar',
-            lead: 'Treine o clone com algumas mensagens suas primeiro.',
+            lead: 'Treine a Aura com algumas mensagens suas primeiro.',
           ),
           const SizedBox(height: 40),
           const Center(

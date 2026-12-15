@@ -46,7 +46,7 @@ pub async fn find_clone_of(st: &AppState, owner: Uuid) -> AppResult<Option<Clone
 pub async fn require_clone(st: &AppState, owner: Uuid) -> AppResult<Clone> {
     find_clone_of(st, owner)
         .await?
-        .ok_or_else(|| AppError::BadRequest("crie seu clone primeiro".into()))
+        .ok_or_else(|| AppError::BadRequest("crie sua Aura primeiro".into()))
 }
 
 pub async fn get_mine(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<Option<Clone>>> {
@@ -74,7 +74,7 @@ pub struct CloneBody {
 
 pub async fn create(State(st): State<AppState>, AuthUser(u): AuthUser, Json(b): Json<CloneBody>) -> AppResult<Json<Clone>> {
     if find_clone_of(&st, u.id).await?.is_some() {
-        return Err(AppError::Conflict("você já tem um clone".into()));
+        return Err(AppError::Conflict("você já tem uma Aura".into()));
     }
     let name = b.display_name.unwrap_or_else(|| u.name.clone());
     let clone: Clone = sqlx::query_as(&format!(
@@ -232,7 +232,7 @@ pub async fn system_prompt(State(st): State<AppState>, AuthUser(u): AuthUser) ->
         .persona
         .clone()
         .and_then(|p| serde_json::from_value(p).ok())
-        .ok_or_else(|| AppError::BadRequest("treine o clone antes de conversar".into()))?;
+        .ok_or_else(|| AppError::BadRequest("treine a Aura antes de conversar".into()))?;
     Ok(Json(json!({
         "system": persona::build_system_prompt(&clone.display_name, &persona, "local"),
         "persona_updated_at": clone.persona_updated_at,

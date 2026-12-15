@@ -210,7 +210,7 @@ async fn prepare(
     let profile = pick_profile(&all);
     let clips = pick_clips(all);
     if clips.is_empty() {
-        return Err(AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para o clone falar com ela".into()]));
+        return Err(AppError::PolicyBlocked(vec!["grave algumas frases em Sua voz para a Aura falar com ela".into()]));
     }
     let key = clips.iter().map(|c| c.id.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join("-");
     let key = format!("{key}-{}", profile_tag(&profile));

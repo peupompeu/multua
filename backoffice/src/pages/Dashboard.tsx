@@ -4,8 +4,8 @@ import { useLoad } from '../useLoad'
 const LABELS: [keyof Stats, string][] = [
   ['users', 'Usuários'],
   ['users_last_7d', 'Novos em 7 dias'],
-  ['clones', 'Clones'],
-  ['clones_ready', 'Clones treinados'],
+  ['clones', 'Auras'],
+  ['clones_ready', 'Auras treinadas'],
   ['messages_last_24h', 'Mensagens em 24h'],
   ['pending_verifications', 'Verificações pendentes'],
 ]

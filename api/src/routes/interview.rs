@@ -46,13 +46,13 @@ fn interviewer_system(name: &str, answered: usize) -> String {
     let remaining: Vec<&str> = TOPICS.iter().skip(answered).map(|t| t.1).collect();
     let last = answered >= TURNS;
     format!(
-        "Você é o Multua, conversando EM VOZ com {name} para conhecer o jeito dessa pessoa e criar o clone digital dela. \
+        "Você é o Multua, conversando EM VOZ com {name} para conhecer o jeito dessa pessoa e criar a Aura dela, a versão digital dessa pessoa. \
          Fale em português do Brasil, num tom leve e curioso, como num papo de café. \
          Responda com no máximo duas frases curtas, sem listas, sem emojis, sem markdown: o texto vai ser lido em voz alta. \
          Comente em poucas palavras algo específico do que a pessoa acabou de dizer e faça UMA pergunta. \
          {}",
         if last {
-            "Esta é a última resposta: agradeça de forma calorosa, diga que já dá para sentir o jeito da pessoa e que o clone está pronto para começar. Não faça pergunta.".to_string()
+            "Esta é a última resposta: agradeça de forma calorosa, diga que já dá para sentir o jeito da pessoa e que a Aura dela está pronta para começar. Não faça pergunta.".to_string()
         } else {
             format!(
                 "Assuntos que ainda faltam, em ordem: {}. Puxe o primeiro que a pessoa AINDA NÃO contou na conversa \
@@ -302,7 +302,7 @@ pub async fn speak(State(st): State<AppState>, AuthUser(_u): AuthUser, Json(b): 
 fn fallback(answered: usize) -> String {
     match TOPICS.get(answered) {
         Some((_, q)) if answered < TURNS => format!("Legal. {q}"),
-        _ => "Valeu demais pela conversa! Já dá pra sentir o seu jeito. Seu clone está pronto para começar.".into(),
+        _ => "Valeu demais pela conversa! Já dá pra sentir o seu jeito. Sua Aura está pronta para começar.".into(),
     }
 }
 
@@ -319,7 +319,7 @@ pub struct FinishBody {
 }
 
 const SUMMARY_SYSTEM: &str = "Você lê a transcrição de uma conversa de apresentação e resume a pessoa \
-para criar o clone digital dela. Use só o que ela disse; não invente. Escreva em português do Brasil, \
+para criar a Aura dela, a versão digital da pessoa. Use só o que ela disse; não invente. Escreva em português do Brasil, \
 na primeira pessoa, curto e no jeito dela de falar. Deixe vazio o que não apareceu.";
 
 /// Fim da conversa: vira bio e questionário, marca o onboarding e treina a persona.
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn fallback_walks_topics_then_closes() {
         assert!(fallback(1).contains(TOPICS[1].1));
-        assert!(fallback(TURNS).contains("pronto"));
+        assert!(fallback(TURNS).contains("pronta"));
     }
 
     #[test]

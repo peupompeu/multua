@@ -91,7 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text('Multua', style: theme.textTheme.displaySmall),
                     const SizedBox(height: 8),
                     Text(
-                      'Seu clone digital. Do seu jeito.',
+                      'Sua Aura digital. Do seu jeito.',
                       style: theme.textTheme.titleMedium?.copyWith(
                         color: MultuaColors.muted,
                       ),
