@@ -16,7 +16,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import marking, speakers
+from . import finetune_api, marking, speakers
 from .clean import engine as voice_clean_engine
 from .live import LiveVoice, _resample
 from .backends import Audio, decode_audio, decode_image, load_backend
@@ -98,6 +98,10 @@ def auth(authorization: str | None = Header(default=None)) -> None:
         raise HTTPException(401, "token inválido")
 
 
+finetune_api.setup(live, backend)
+app.include_router(finetune_api.router, dependencies=[Depends(auth)])
+
+
 class Out(BaseModel):
     mime: str
     data_b64: str
@@ -165,6 +169,8 @@ class LiveSayIn(BaseModel):
     clone_id: str | None = None
     voice_owner: str | None = Field(default=None, max_length=80)
     language: str = "Portuguese"
+    # Voz treinada no Mac (variante do treino fino) em vez da referência.
+    tuned: str | None = Field(default=None, max_length=40)
 
 
 def _remember(body: LiveSayIn) -> None:
@@ -182,8 +188,11 @@ def live_stream(body: LiveSayIn):
     """Como /v1/live/say, mas devolve PCM 16 bits mono em pedaços, à medida que a
     voz é gerada (cabeçalho X-Sample-Rate). Fica só entre o Mac e a pessoa, então
     não leva a marca de conteúdo sintético que vai nos arquivos exportados."""
-    _remember(body)
-    chunks = live.stream(body.voice_key, body.text, body.language)
+    if body.tuned and body.clone_id:
+        chunks = finetune_api.tuned.stream(body.clone_id, body.tuned, body.text)
+    else:
+        _remember(body)
+        chunks = live.stream(body.voice_key, body.text, body.language)
     first = next(chunks, None)
     if first is None:
         raise HTTPException(500, "a voz não gerou áudio")
@@ -203,8 +212,11 @@ def live_stream(body: LiveSayIn):
 async def live_say(body: LiveSayIn) -> Out:
     """Uma frase na voz clonada, para a conversa ao vivo. A referência só precisa
     vir na primeira frase de cada voice_key; sem ela e sem cache, responde 409."""
-    _remember(body)
-    audio = await run_in_threadpool(live.say, body.voice_key, body.text, body.language)
+    if body.tuned and body.clone_id:
+        audio = await run_in_threadpool(finetune_api.tuned.say, body.clone_id, body.tuned, body.text)
+    else:
+        _remember(body)
+        audio = await run_in_threadpool(live.say, body.voice_key, body.text, body.language)
     return Out(mime="audio/wav", data_b64=b64(marking.mark_wav(audio.wav_bytes(), body.clone_id, body.voice_owner)))
 
 
