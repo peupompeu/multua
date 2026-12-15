@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import 'ink_blot.dart';
+import 'watercolor.dart';
 
 /// Caleidoscópio e fractais, as duas extensões da mancha de Rorschach.
 ///
@@ -118,12 +119,13 @@ void paintKaleidoscope(
   }
 }
 
-/// Fundo de caleidoscópio em aquarela (assets/brand/kaleido.jpg), girando
-/// devagar, com uma cópia menor girando ao contrário no meio: o caleidoscópio
-/// dentro dele mesmo. Usado no login.
+/// Fundo de caleidoscópio vivo: a aquarela da marca (rosa e azul) desenhada a
+/// cada quadro, repetida em fatias espelhadas que giram devagar, com um
+/// caleidoscópio menor girando ao contrário no meio. Usado no login.
 class KaleidoField extends StatefulWidget {
-  const KaleidoField({super.key, this.opacity = 0.42});
+  const KaleidoField({super.key, this.opacity = 0.4, this.seed = 1});
   final double opacity;
+  final int seed;
 
   @override
   State<KaleidoField> createState() => _KaleidoFieldState();
@@ -133,8 +135,12 @@ class _KaleidoFieldState extends State<KaleidoField>
     with SingleTickerProviderStateMixin {
   late final AnimationController _loop = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 120),
+    duration: const Duration(seconds: 80),
   )..repeat();
+  late final WatercolorGenome _g = WatercolorGenome(
+    widget.seed,
+    style: InkStyle.aquarela,
+  );
 
   @override
   void dispose() {
@@ -144,57 +150,44 @@ class _KaleidoFieldState extends State<KaleidoField>
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final side = box.biggest.shortestSide * 1.25;
-        Widget layer(double size) => OverflowBox(
-          maxWidth: size,
-          maxHeight: size,
-          child: Image.asset(
-            'assets/brand/kaleido.jpg',
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.medium,
-          ),
-        );
-        return RepaintBoundary(
-          child: Opacity(
-            opacity: widget.opacity,
-            child: ClipRect(
-              child: AnimatedBuilder(
-                animation: _loop,
-                builder: (_, _) => Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Transform.rotate(
-                      angle: _loop.value * 2 * pi,
-                      child: layer(side),
-                    ),
-                    Transform.rotate(
-                      angle: -_loop.value * 4 * pi,
-                      child: SizedBox.square(
-                        dimension: side * 0.3,
-                        child: ShaderMask(
-                          // Borda suave: o miolo some no fundo sem um disco.
-                          blendMode: BlendMode.dstIn,
-                          shaderCallback: (r) => const RadialGradient(
-                            colors: [Color(0xFFFFFFFF), Color(0x00FFFFFF)],
-                            stops: [0.45, 1],
-                          ).createShader(r),
-                          child: ClipRect(child: layer(side * 0.38)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _loop,
+        builder: (_, _) => CustomPaint(
+          size: Size.infinite,
+          painter: _KaleidoPainter(_g, _loop.value, widget.opacity),
+        ),
+      ),
     );
   }
+}
+
+class _KaleidoPainter extends CustomPainter {
+  _KaleidoPainter(this.g, this.t, this.opacity);
+  final WatercolorGenome g;
+  final double t, opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const base = 240.0;
+    final pic = recordWatercolor(g, base, t: (t * 6) % 1, opacity: opacity);
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide * 0.62;
+    paintPictureKaleidoscope(canvas, pic, base, c, r, slices: 10, t: t);
+    paintPictureKaleidoscope(
+      canvas,
+      pic,
+      base,
+      c,
+      r * 0.45,
+      slices: 8,
+      t: -t * 2,
+    );
+    pic.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_KaleidoPainter old) => old.t != t;
 }
 
 /// Mancha fractal estática: a mancha com cópias de si mesma nos respingos.

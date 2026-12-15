@@ -78,6 +78,47 @@ class BlotGenome {
     }
   }
 
+  /// Um "derramamento" de aquarela: poucos lobos agrupados ao redor de
+  /// ([cx], [cy]) no lado direito, com respingos e borda ondulada próprios.
+  BlotGenome.pour(
+    Random r, {
+    required double cx,
+    required double cy,
+    double size = 1,
+    double fringe = 1,
+  }) {
+    double u(double a, double b) => a + r.nextDouble() * (b - a);
+    final n = 2 + r.nextInt(3);
+    for (var i = 0; i < n; i++) {
+      final x = cx < 0.08 && i == 0 ? 0.0 : max(0.02, cx + u(-0.12, 0.16));
+      lobes.add(
+        _Lobe(
+          x,
+          cy + u(-0.16, 0.16),
+          u(0.06, 0.15) * size,
+          u(0.05, 0.13) * size,
+          u(-1.1, 1.1),
+          u(0.8, 1.1),
+          u(0, 1),
+        ),
+      );
+    }
+    final drops = 1 + r.nextInt(3);
+    for (var i = 0; i < drops; i++) {
+      splats.add(
+        _Lobe(u(0.15, 0.85), u(-0.8, 0.8), 0, 0, 0, u(0.012, 0.028), u(0, 1)),
+      );
+    }
+    for (var i = 0; i < 3; i++) {
+      ripples.add((
+        u(12, 30) * (fringe > 1.5 ? 2 : 1),
+        u(12, 30),
+        u(0, 2 * pi),
+        u(0.03, 0.06) * fringe,
+      ));
+    }
+  }
+
   final lobes = <_Lobe>[];
   final voids = <_Lobe>[];
   final splats = <_Lobe>[];

@@ -1,7 +1,6 @@
 """Gera todos os ícones do app a partir da mancha de Rorschach em aquarela
-(tool/watercolor.py, no estilo das referências do Pedro). Também gera os
-assets do app: assets/blots (uma mancha por pessoa), a marca e o caleidoscópio
-do login.
+(tool/watercolor.py, no estilo das referências do Pedro). No app as manchas
+são desenhadas ao vivo (lib/widgets/watercolor.dart); aqui sai só a marca.
 
 - iOS: quadrado preto cheio (o sistema aplica a máscara arredondada).
 - macOS: squircle preto com fio branco fino, margem e sombra no padrão do Big Sur.
@@ -17,10 +16,9 @@ import os
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from watercolor import kaleido, render_rgba
+from watercolor import render_rgba
 
 SEED = 9
-BLOTS = 12  # manchas pré-desenhadas; cada conta usa uma (semente % BLOTS)
 
 
 _cache = {}
@@ -131,13 +129,6 @@ def main():
     blot_rgba(a.seed, 512, 0.96).save("assets/brand/blot.png")
     mac.save("assets/brand/icon-mac.png")
     full.save("assets/brand/icon-ios.png")
-    for i in range(BLOTS):
-        blot_rgba(i, 384, 0.96).save(f"assets/blots/blot_{i:02d}.png")
-    # Caleidoscópio do login: rosa e azul como na referência, em JPEG no preto.
-    k = kaleido(render_rgba(0, 1200), 10)
-    bg = Image.new("RGBA", k.size, (0, 0, 0, 255))
-    bg.alpha_composite(k)
-    bg.convert("RGB").save("assets/brand/kaleido.jpg", quality=82)
     print("ícones gerados, semente", a.seed)
 
 

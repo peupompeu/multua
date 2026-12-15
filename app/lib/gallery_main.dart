@@ -5,6 +5,7 @@ import 'widgets/ink_blot.dart';
 import 'widgets/kaleidoscope.dart';
 import 'widgets/presence.dart';
 import 'widgets/ui.dart';
+import 'widgets/living_ink.dart';
 import 'widgets/watercolor.dart';
 
 /// Galeria da linguagem Rorschach, para ver os elementos sem login:
@@ -72,15 +73,35 @@ class _Gallery extends StatelessWidget {
                 const SizedBox(height: 28),
                 const FoldDivider(),
                 const SizedBox(height: 28),
-                const Eyebrow('CADA PESSOA, UMA MANCHA'),
+                const Eyebrow('TRÊS FAMÍLIAS DE ELEMENTOS'),
                 const SizedBox(height: 16),
                 Wrap(
                   spacing: 20,
                   runSpacing: 20,
                   children: [
-                    for (var i = 0; i < Watercolor.count; i++)
-                      WatercolorBlot(seed: i, size: 110, alive: true),
+                    for (final f in InkFamily.values)
+                      Column(
+                        children: [
+                          LivingInk(seed: 1, size: 300, focus: f),
+                          const SizedBox(height: 6),
+                          Text(
+                            f.name,
+                            style: const TextStyle(
+                              color: MultuaColors.dim,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
+                ),
+                const SizedBox(height: 28),
+                const Eyebrow('JUNTAS, MUDANDO O TEMPO TODO'),
+                const SizedBox(height: 16),
+                const LivingInk(
+                  seed: 1,
+                  size: 520,
+                  period: Duration(seconds: 30),
                 ),
                 const SizedBox(height: 28),
                 Row(
