@@ -7,7 +7,7 @@ export default function Clones() {
   return (
     <table>
       <thead>
-        <tr><th>Clone</th><th>Dono</th><th>Status</th><th>Amostras</th><th>Conversas</th><th>Persona atualizada</th><th>Criado em</th></tr>
+        <tr><th>Aura</th><th>Dono</th><th>Status</th><th>Amostras</th><th>Conversas</th><th>Persona atualizada</th><th>Criado em</th></tr>
       </thead>
       <tbody>
         {data?.map((c) => (

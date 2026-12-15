@@ -2,8 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../theme.dart';
-import '../widgets/ink_blot.dart';
-import '../widgets/kaleidoscope.dart';
+import '../widgets/living_ink.dart';
 import '../widgets/where_picker.dart';
 import 'forgot_password_screen.dart';
 
@@ -79,17 +78,6 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          const Positioned.fill(child: KaleidoField()),
-          const Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  colors: [MultuaColors.black, Color(0x00000000)],
-                  radius: 0.7,
-                ),
-              ),
-            ),
-          ),
           Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
@@ -103,7 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text('Multua', style: theme.textTheme.displaySmall),
                     const SizedBox(height: 8),
                     Text(
-                      'Seu clone digital. Do seu jeito.',
+                      'Sua Aura digital. Do seu jeito.',
                       style: theme.textTheme.titleMedium?.copyWith(
                         color: MultuaColors.muted,
                       ),
@@ -184,15 +172,14 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-/// Marca: a mancha de Rorschach do ícone do app.
+/// Marca: a pintura de Rorschach viva.
 class _Mark extends StatelessWidget {
   const _Mark();
 
   @override
   Widget build(BuildContext context) {
-    return const Align(
-      alignment: Alignment.centerLeft,
-      child: MultuaMark(size: 64),
-    );
+    // A tinta viva da marca.
+    // No login ainda não há aura: os estilos se revezam.
+    return const SizedBox(height: 230, child: LivingInk());
   }
 }

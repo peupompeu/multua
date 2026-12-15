@@ -79,7 +79,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           title: drafts == null || drafts.isEmpty
               ? 'Nada esperando você'
               : '${plural(drafts.length, 'resposta')} para revisar',
-          lead: 'O clone responde em rascunho. Nada sai sem você, a menos que um canal esteja no modo automático.',
+          lead: 'A Aura responde em rascunho. Nada sai sem você, a menos que um canal esteja no modo automático.',
         ),
         const SizedBox(height: 28),
         if (drafts == null)
@@ -168,7 +168,7 @@ class _DraftCard extends StatelessWidget {
             ),
             const SizedBox(height: 16),
           ],
-          const Eyebrow('O clone responderia'),
+          const Eyebrow('A Aura responderia'),
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(

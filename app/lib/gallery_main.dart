@@ -38,12 +38,12 @@ class _Gallery extends StatelessWidget {
                 const Text('Rorschach', style: MultuaType.pageTitle),
                 const SizedBox(height: 10),
                 const Text(
-                  'A tinta dobrada ao meio: um lado é você, o outro é o clone. '
+                  'A tinta dobrada ao meio: um lado é você, o outro é a sua Aura. '
                   'Espelhada em fatias vira caleidoscópio; dentro de si mesma, fractal.',
                   style: MultuaType.lead,
                 ),
                 const SizedBox(height: 36),
-                const Eyebrow('PRESENÇA DO CLONE'),
+                const Eyebrow('PRESENÇA DA AURA'),
                 const SizedBox(height: 16),
                 Wrap(
                   spacing: 32,

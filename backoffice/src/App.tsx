@@ -14,7 +14,7 @@ const PAGES = {
   dashboard: { label: 'Visão geral', el: Dashboard },
   users: { label: 'Usuários', el: Users },
   verifications: { label: 'Verificações', el: Verifications },
-  clones: { label: 'Clones', el: Clones },
+  clones: { label: 'Auras', el: Clones },
   voices: { label: 'Vozes', el: Voices },
   integrations: { label: 'Canais', el: Integrations },
   media: { label: 'Mídia', el: MediaJobs },

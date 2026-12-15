@@ -344,7 +344,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
           const Positioned(
             left: 32,
             top: 36,
-            child: Eyebrow('Multua · novo clone'),
+            child: Eyebrow('Multua · nova Aura'),
           ),
         ],
       ),
@@ -423,7 +423,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
             controller: _name,
             textAlign: TextAlign.center,
             decoration: const InputDecoration(
-              labelText: 'Como seu clone vai se chamar?',
+              labelText: 'Como sua Aura vai se chamar?',
             ),
           ),
         ),
@@ -465,7 +465,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
       _Stage.speaking => 'falando',
       _Stage.listening => _voice ? 'ouvindo você' : 'sua vez',
       _Stage.thinking => 'pensando',
-      _Stage.finishing => 'montando seu clone',
+      _Stage.finishing => 'montando sua Aura',
       _Stage.error => 'algo deu errado',
       _Stage.intro => '',
     };
@@ -570,7 +570,7 @@ class _VoiceOnboardingScreenState extends State<VoiceOnboardingScreen> {
             if (_answered >= 2 && _stage != _Stage.finishing)
               TextButton(
                 onPressed: _stopEarly,
-                child: const Text('Encerrar e criar o clone'),
+                child: const Text('Encerrar e criar a Aura'),
               ),
           ],
         ),
@@ -596,7 +596,7 @@ class _PrivacyCard extends StatelessWidget {
     ),
     (
       Icons.lock_outline,
-      'Só para o seu clone',
+      'Só para a sua Aura',
       'Seus dados servem só para ele, e você apaga tudo quando quiser. Assinaturas nunca são copiadas.',
     ),
   ];

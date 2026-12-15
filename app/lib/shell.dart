@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'absorber.dart';
 import 'api.dart';
+import 'aura.dart';
 import 'local_llm.dart';
 import 'models.dart';
 import 'screens/approvals_screen.dart';
@@ -73,6 +74,7 @@ class _ShellState extends State<Shell> {
     super.initState();
     // Cada pessoa tem a sua mancha, estável entre aparelhos.
     ClonePresence.personalSeed = blotSeed(widget.clone.id);
+    Aura.load(widget.clone.id, ClonePresence.personalSeed);
     // O chat é a tela principal e tem voz: acorda a GPU já.
     widget.api.warm();
     _refreshBadge();
@@ -159,6 +161,7 @@ class _ShellState extends State<Shell> {
         user: widget.user,
         onLogout: widget.onLogout,
         onWhere: widget.onWhere,
+        cloneId: widget.clone.id,
       ),
     };
   }

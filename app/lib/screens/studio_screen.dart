@@ -224,7 +224,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 eyebrow: plural(voices, 'amostra'),
                 detail:
                     '30 segundos ou mais falando naturalmente, sem música de fundo. '
-                    'Marque os trechos que são só você: a voz do clone sai apenas deles.',
+                    'Marque os trechos que são só você: a voz da Aura sai apenas deles.',
                 busy: _uploading,
                 refs: _refs.where((r) => r.kind == 'voice').toList(),
                 onAdd: () => _upload('voice'),
@@ -338,7 +338,8 @@ class _StudioScreenState extends State<StudioScreen> {
                       'image' =>
                         'Ex.: eu num café em Lisboa, luz de fim de tarde',
                       'handwriting' => 'O texto exato a escrever. Ele não é corrigido: erros saem como estão.',
-                      _ => 'Ex.: Oi, aqui é o clone. Já te respondo direito!',
+                      _ =>
+                        'Ex.: Oi, aqui é a minha Aura. Já te respondo direito!',
                     },
                   ),
                 ),

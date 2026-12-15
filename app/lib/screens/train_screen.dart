@@ -112,7 +112,7 @@ class _TrainScreenState extends State<TrainScreen> {
       builder: (c) => AlertDialog(
         title: Text('Esquecer ${s.name}?'),
         content: Text(
-          'Apaga ${plural(s.total, 'item absorvido', 'itens absorvidos')} desta fonte e desliga a fonte. O clone deixa de usar no próximo treino.',
+          'Apaga ${plural(s.total, 'item absorvido', 'itens absorvidos')} desta fonte e desliga a fonte. A Aura deixa de usar no próximo treino.',
         ),
         actions: [
           TextButton(
@@ -335,7 +335,7 @@ class _TrainScreenState extends State<TrainScreen> {
             eyebrow: 'Retrato',
             title: 'Ainda em branco',
             child: const Text(
-              'Assim que entrarem as primeiras amostras, o clone treina sozinho e aqui aparece como ele entende o seu jeito: tom, expressões, assuntos e o que evitar.',
+              'Assim que entrarem as primeiras amostras, a Aura treina sozinha e aqui aparece como ela entende o seu jeito: tom, expressões, assuntos e o que evitar.',
               style: TextStyle(color: MultuaColors.muted),
             ),
           )
@@ -346,7 +346,7 @@ class _TrainScreenState extends State<TrainScreen> {
         const PageHeader(
           eyebrow: 'Sua voz',
           title: 'Ele aprende enquanto você vive',
-          lead: 'Você não precisa escrever nada para o clone. Ligue as fontes e ele absorve, em silêncio, o que você já manda, fala e mostra. Cada fonte pode ser desligada ou esquecida.',
+          lead: 'Você não precisa escrever nada para a Aura. Ligue as fontes e ela absorve, em silêncio, o que você já manda, fala e mostra. Cada fonte pode ser desligada ou esquecida.',
         ),
         const SizedBox(height: 28),
         LayoutBuilder(
@@ -394,7 +394,7 @@ class _TrainScreenState extends State<TrainScreen> {
                     'letra',
                     'Letra',
                     'Como você escreve à mão',
-                    'Fotos de páginas suas com o texto copiado. O clone escreve com recortes reais da sua letra, nunca com uma fonte, e não reproduz assinaturas.',
+                    'Fotos de páginas suas com o texto copiado. A Aura escreve com recortes reais da sua letra, nunca com uma fonte, e não reproduz assinaturas.',
                   ),
                 ),
               ],
@@ -683,7 +683,7 @@ class _Portrait extends StatelessWidget {
     final examples = _list('example_replies');
     return Panel(
       eyebrow: 'Retrato',
-      title: 'Como o clone te enxerga',
+      title: 'Como a Aura te enxerga',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
