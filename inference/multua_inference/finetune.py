@@ -794,3 +794,70 @@ def word_error_rate(ref: str, hyp: str) -> float:
             d[j] = min(d[j] + 1, d[j - 1] + 1, prev + (r[i - 1] != h[j - 1]))
             prev = cur
     return round(d[len(h)] / len(r), 3)
+
+
+# Linha de comando (testes no Mac) ------------------------------------------------------
+
+
+def _cli() -> None:
+    """python -m multua_inference.finetune --jsonl trechos.jsonl --variant 0.6b-lora --voice teste
+    Cada linha do jsonl: {"audio": "caminho.wav", "text": "transcrição"}. Com --say,
+    só fala as frases de teste na voz já treinada e salva WAVs ao lado."""
+    import argparse
+
+    import soundfile as sf
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--jsonl")
+    ap.add_argument("--variant", default="0.6b-lora", choices=sorted(VARIANTS))
+    ap.add_argument("--voice", default="teste")
+    ap.add_argument("--epochs", type=int)
+    ap.add_argument("--say", action="store_true")
+    args = ap.parse_args()
+    if args.epochs:
+        v = VARIANTS[args.variant]
+        VARIANTS[args.variant] = Variant(v.name, v.size, v.lora, v.lr, args.epochs, v.rank, v.alpha)
+    out = voice_dir(args.voice, args.variant)
+    if not args.say:
+        from .backends import Audio
+        from .clean import clean
+        from .live import _resample, _trim
+
+        clips = []
+        for line in open(args.jsonl, encoding="utf-8"):
+            item = json.loads(line)
+            data, sr = sf.read(item["audio"], dtype="float32", always_2d=True)
+            a = _resample(clean(_trim(Audio(data.mean(axis=1), sr))), 24000)
+            clips.append(Clip(a.samples.astype(np.float32), item["text"]))
+
+        def show(p: Progress) -> None:
+            print(
+                f"[{p.status}] passo {p.step}/{p.steps} época {p.epoch}/{p.epochs} perda {p.loss} "
+                f"val {p.val_loss} falta {p.eta_s}s pico {p.peak_gb} GB",
+                flush=True,
+            )
+
+        p = train(args.voice, args.variant, clips, on_progress=show)
+        print(json.dumps(asdict(p), ensure_ascii=False, indent=1))
+    t = time.time()
+    model = load_tuned(out)
+    print(f"carregou em {time.time() - t:.1f}s", flush=True)
+    lang = (meta(out) or {}).get("language", "portuguese")
+    for i, text in enumerate(COMPARE_SENTENCES):
+        t = time.time()
+        first = None
+        parts = []
+        for r in model.generate(text=text, voice=SPEAKER, lang_code=lang, stream=True, streaming_interval=0.32):
+            if r.audio is None:
+                continue
+            first = first or time.time() - t
+            parts.append(np.asarray(r.audio, dtype=np.float32).reshape(-1))
+        audio = np.concatenate(parts)
+        took = time.time() - t
+        path = out / f"frase-{i + 1}.wav"
+        sf.write(path, audio, 24000)
+        print(f"{path} 1º trecho {first:.2f}s, RTF {took / (len(audio) / 24000):.2f}", flush=True)
+
+
+if __name__ == "__main__":
+    _cli()
