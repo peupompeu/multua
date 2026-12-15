@@ -248,9 +248,10 @@ if [ "$INFERENCE_PROVIDER" = "modal" ]; then
   [ -n "$INFERENCE_TOKEN" ] || die "não consegui ler ${NAME}-inference-token"
 
   MODAL_VENV="${MODAL_VENV:-$HOME/.cache/multua-modal-venv}"
-  if [ ! -x "$MODAL_VENV/bin/modal" ]; then
+  # python-dotenv: o `modal secret create --from-dotenv` abaixo precisa dele.
+  if [ ! -x "$MODAL_VENV/bin/modal" ] || ! "$MODAL_VENV/bin/python" -c 'import dotenv' 2>/dev/null; then
     python3 -m venv "$MODAL_VENV"
-    "$MODAL_VENV/bin/pip" install -q 'modal>=1.0,<2'
+    "$MODAL_VENV/bin/pip" install -q 'modal>=1.0,<2' python-dotenv
   fi
   MODAL="$MODAL_VENV/bin/modal"
   # Arquivo temporário só legível por você, para o token não aparecer na lista de processos.
