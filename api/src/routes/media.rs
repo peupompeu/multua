@@ -352,6 +352,112 @@ pub async fn add_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Js
     Ok(Json(meta))
 }
 
+#[derive(Deserialize)]
+pub struct ChooseBody {
+    /// true: usar na voz; false: nunca usar; null: o app escolhe.
+    #[serde(rename = "use")]
+    pub chosen: Option<bool>,
+}
+
+/// Marca um trecho de voz para usar (ou não) na voz clonada.
+pub async fn choose_reference(
+    State(st): State<AppState>,
+    AuthUser(u): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ChooseBody>,
+) -> AppResult<Json<ReferenceMeta>> {
+    let c = require_clone(&st, u.id).await?;
+    let meta: Option<ReferenceMeta> = sqlx::query_as(
+        "UPDATE media_references
+         SET meta = CASE WHEN $3::bool IS NULL THEN meta - 'use' ELSE meta || jsonb_build_object('use', $3::bool) END
+         WHERE id = $1 AND clone_id = $2 AND kind = 'voice'
+         RETURNING id, kind, mime, octet_length(data) AS bytes, transcript, source, meta, created_at",
+    )
+    .bind(id)
+    .bind(c.id)
+    .bind(b.chosen)
+    .fetch_optional(&st.db)
+    .await?;
+    let meta = meta.ok_or(AppError::NotFound)?;
+    auth::audit(&st.db, Some(u.id), "media.reference.choose", Some(id.to_string()), json!({ "use": b.chosen })).await;
+    Ok(Json(meta))
+}
+
+/// O arquivo de uma referência (para ouvir o trecho no Estúdio).
+pub async fn reference_data(State(st): State<AppState>, AuthUser(u): AuthUser, Path(id): Path<Uuid>) -> AppResult<Response> {
+    let c = require_clone(&st, u.id).await?;
+    let row: Option<(String, Vec<u8>)> = sqlx::query_as("SELECT mime, data FROM media_references WHERE id = $1 AND clone_id = $2")
+        .bind(id)
+        .bind(c.id)
+        .fetch_optional(&st.db)
+        .await?;
+    let (mime, data) = row.ok_or(AppError::NotFound)?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "private, max-age=3600")
+        .body(Body::from(data))
+        .map_err(|e| AppError::Other(e.into()))
+}
+
+/// Separa as vozes: compara cada trecho ainda não visto com a voz da pessoa (os
+/// trechos marcados, ou a voz que domina). O de outra pessoa sai da voz clonada; no
+/// misturado, o áudio guardado passa a ter só as partes dela.
+pub async fn sort_voices(State(st): State<AppState>, AuthUser(u): AuthUser) -> AppResult<Json<serde_json::Value>> {
+    let c = require_clone(&st, u.id).await?;
+    let inf = st.inference.as_ref().ok_or_else(|| AppError::Unavailable("serviço de voz desligado".into()))?;
+    let owner: Vec<(Vec<u8>,)> = sqlx::query_as(
+        "SELECT data FROM media_references WHERE clone_id = $1 AND kind = 'voice' AND (meta->>'use')::bool IS TRUE
+         ORDER BY created_at DESC LIMIT 8",
+    )
+    .bind(c.id)
+    .fetch_all(&st.db)
+    .await?;
+    let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, data FROM media_references WHERE clone_id = $1 AND kind = 'voice' AND NOT meta ? 'speaker'
+         ORDER BY created_at DESC LIMIT 40",
+    )
+    .bind(c.id)
+    .fetch_all(&st.db)
+    .await?;
+    if rows.is_empty() {
+        return Ok(Json(json!({ "own": 0, "other": 0, "mixed": 0 })));
+    }
+    let owner: Vec<Vec<u8>> = owner.into_iter().map(|(d,)| d).collect();
+    let clips: Vec<Vec<u8>> = rows.iter().map(|(_, d)| d.clone()).collect();
+    let results = inf
+        .voice_speakers(&owner, &clips)
+        .await
+        .map_err(|e| AppError::Unavailable(format!("a separação de vozes não respondeu: {}", e.to_string().chars().take(160).collect::<String>())))?;
+    let (mut own, mut other, mut mixed) = (0, 0, 0);
+    for ((id, _), r) in rows.iter().zip(results) {
+        let score = r["score"].as_f64().unwrap_or(0.0);
+        let own_wav = r["own_wav_b64"].as_str().and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok());
+        let speaker = if r["other"].as_bool() == Some(true) {
+            other += 1;
+            "other"
+        } else if own_wav.is_some() {
+            mixed += 1;
+            "mixed"
+        } else {
+            own += 1;
+            "own"
+        };
+        let meta = json!({ "speaker": speaker, "speaker_score": (score * 1000.0).round() / 1000.0, "trimmed": own_wav.is_some() });
+        sqlx::query(
+            "UPDATE media_references SET meta = meta || $3, data = coalesce($4, data), mime = CASE WHEN $4 IS NULL THEN mime ELSE 'audio/wav' END
+             WHERE id = $1 AND clone_id = $2",
+        )
+        .bind(id)
+        .bind(c.id)
+        .bind(meta)
+        .bind(own_wav)
+        .execute(&st.db)
+        .await?;
+    }
+    auth::audit(&st.db, Some(u.id), "media.voice.sort", Some(c.id.to_string()), json!({ "own": own, "other": other, "mixed": mixed })).await;
+    Ok(Json(json!({ "own": own, "other": other, "mixed": mixed })))
+}
+
 pub async fn delete_reference(State(st): State<AppState>, AuthUser(u): AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<serde_json::Value>> {
     let c = require_clone(&st, u.id).await?;
     let r = sqlx::query("DELETE FROM media_references WHERE id = $1 AND clone_id = $2")

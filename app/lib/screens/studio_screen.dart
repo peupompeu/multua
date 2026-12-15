@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../native/native.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../widgets/ui.dart';
@@ -163,6 +164,35 @@ class _StudioScreenState extends State<StudioScreen> {
     }
   }
 
+  final _speech = Speech();
+
+  Future<void> _sortVoices() async {
+    setState(() => _uploading = true);
+    try {
+      final r = await widget.api.sortVoices();
+      if (mounted) {
+        toast(
+          context,
+          '${r['own']} seus, ${r['other']} de outra pessoa, ${r['mixed']} misturados (ficou só a sua parte).',
+        );
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _play(MediaReference r) async {
+    try {
+      await _speech.stopSpeaking();
+      await _speech.play(await widget.api.referenceData(r.id));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.toString());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final verified = widget.user.identityStatus == 'verified';
@@ -192,12 +222,23 @@ class _StudioScreenState extends State<StudioScreen> {
               _RefPanel(
                 title: 'Voz',
                 eyebrow: plural(voices, 'amostra'),
-                detail: '30 segundos ou mais falando naturalmente, sem música de fundo.',
+                detail:
+                    '30 segundos ou mais falando naturalmente, sem música de fundo. '
+                    'Marque os trechos que são só você: a voz do clone sai apenas deles.',
                 busy: _uploading,
                 refs: _refs.where((r) => r.kind == 'voice').toList(),
                 onAdd: () => _upload('voice'),
                 onDelete: (id) async {
                   await widget.api.deleteReference(id);
+                  await _load();
+                },
+                onPlay: Speech.available ? _play : null,
+                onSort: _sortVoices,
+                onChoose: (r) async {
+                  await widget.api.chooseReference(
+                    r.id,
+                    r.meta['use'] == true ? null : true,
+                  );
                   await _load();
                 },
               ),
@@ -424,12 +465,18 @@ class _RefPanel extends StatelessWidget {
     required this.busy,
     required this.onAdd,
     required this.onDelete,
+    this.onPlay,
+    this.onChoose,
+    this.onSort,
   });
   final String title, eyebrow, detail;
   final List<MediaReference> refs;
   final bool busy;
   final VoidCallback onAdd;
   final ValueChanged<String> onDelete;
+  final ValueChanged<MediaReference>? onPlay;
+  final ValueChanged<MediaReference>? onChoose;
+  final VoidCallback? onSort;
 
   @override
   Widget build(BuildContext context) {
@@ -445,13 +492,64 @@ class _RefPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(detail, style: const TextStyle(color: MultuaColors.muted)),
+          if (onSort != null && refs.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: busy ? null : onSort,
+                icon: const Icon(Icons.record_voice_over_outlined, size: 16),
+                label: const Text('Separar a minha voz das outras'),
+              ),
+            ),
           for (final r in refs)
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Row(
                 children: [
-                  const StatusDot(),
-                  const SizedBox(width: 10),
+                  if (onChoose != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: r.meta['use'] == true
+                          ? 'Usado na sua voz'
+                          : 'Usar na sua voz',
+                      onPressed: () => onChoose!(r),
+                      icon: Icon(
+                        r.meta['use'] == true
+                            ? Icons.check_circle
+                            : r.meta['use'] == false
+                            ? Icons.block
+                            : Icons.radio_button_unchecked,
+                        size: 18,
+                        color: r.meta['use'] == true
+                            ? MultuaColors.white
+                            : MultuaColors.dim,
+                      ),
+                    )
+                  else ...[
+                    const StatusDot(),
+                    const SizedBox(width: 10),
+                  ],
+                  if (onPlay != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Ouvir',
+                      onPressed: () => onPlay!(r),
+                      icon: const Icon(Icons.play_arrow, size: 18),
+                    ),
+                  if (r.meta['speaker'] == 'other' ||
+                      r.meta['speaker'] == 'mixed')
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Text(
+                        r.meta['speaker'] == 'other'
+                            ? 'outra pessoa'
+                            : 'só a sua parte',
+                        style: const TextStyle(
+                          color: MultuaColors.dim,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: Text(
                       r.transcript ??

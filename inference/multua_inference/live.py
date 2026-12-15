@@ -163,6 +163,15 @@ class LiveVoice:
                 self._model = model
         return self._model
 
+    def speaker_embedding(self, samples: np.ndarray) -> np.ndarray:
+        """Vetor de timbre de um áudio 24 kHz mono (codificador do Qwen3-TTS)."""
+        if self.engine != "cuda":
+            raise NotImplementedError("separar vozes precisa da GPU")
+        model = self._load_cuda().model.model  # FasterQwen3TTS -> Qwen3TTSModel -> rede
+        with self._gen:
+            e = model.extract_speaker_embedding(np.asarray(samples, dtype=np.float32), 24000)
+        return e.float().cpu().numpy()
+
     def _load_mlx(self):
         with self._lock:
             if self._model is None:

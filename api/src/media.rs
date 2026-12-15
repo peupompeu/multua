@@ -363,6 +363,21 @@ impl Inference {
         let v: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
         Ok(v["text"].as_str().unwrap_or_default().to_string())
     }
+
+    /// Quem fala em cada trecho, comparado com os trechos da pessoa (`owner`).
+    pub async fn voice_speakers(&self, owner: &[Vec<u8>], clips: &[Vec<u8>]) -> anyhow::Result<Vec<serde_json::Value>> {
+        use base64::Engine;
+        let enc = |v: &[Vec<u8>]| v.iter().map(|a| base64::engine::general_purpose::STANDARD.encode(a)).collect::<Vec<_>>();
+        let mut req = self
+            .http
+            .post(format!("{}/v1/voice/speakers", self.base_url))
+            .json(&serde_json::json!({ "owner_b64": enc(owner), "clips_b64": enc(clips) }));
+        if let Some(t) = &self.token {
+            req = req.bearer_auth(t);
+        }
+        let v: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
+        Ok(v["clips"].as_array().cloned().unwrap_or_default())
+    }
 }
 
 #[cfg(test)]

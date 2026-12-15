@@ -469,6 +469,25 @@ class Api {
       'sample_kind': ?sampleKind,
     }),
   );
+
+  /// true: usar na voz clonada; false: nunca usar; null: o app escolhe.
+  Future<void> chooseReference(String id, bool? use) =>
+      _send('PATCH', '/clone/references/$id', {'use': use});
+
+  /// Separa a voz da pessoa da de quem estava junto nos trechos ainda não vistos.
+  Future<Map<String, dynamic>> sortVoices() async =>
+      (await _send('POST', '/clone/voice/sort') as Map).cast<String, dynamic>();
+  Future<Uint8List> referenceData(String id) async {
+    final res = await _http.get(
+      Uri.parse('$apiUrl/clone/references/$id/data'),
+      headers: _headers,
+    );
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, 'arquivo indisponível');
+    }
+    return res.bodyBytes;
+  }
+
   Future<void> deleteReference(String id) =>
       _send('DELETE', '/clone/references/$id');
 

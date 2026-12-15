@@ -16,10 +16,10 @@ import numpy as np
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import marking
+from . import marking, speakers
 from .clean import engine as voice_clean_engine
-from .live import LiveVoice
-from .backends import decode_audio, decode_image, load_backend
+from .live import LiveVoice, _resample
+from .backends import Audio, decode_audio, decode_image, load_backend
 
 app = FastAPI(title="Multua inference", version="0.1.0")
 backend = load_backend()
@@ -279,6 +279,62 @@ async def transcribe(body: TranscribeIn) -> dict:
 
 class FacesIn(BaseModel):
     image_b64: str
+
+
+class SpeakersIn(BaseModel):
+    # Trechos que a pessoa marcou como só dela; vazio: a voz que domina os trechos.
+    owner_b64: list[str] = Field(default_factory=list, max_length=8)
+    clips_b64: list[str] = Field(min_length=1, max_length=40)
+
+
+# Vozes do Kokoro (já na imagem) como fundo: homens e mulheres de vários sotaques.
+BACKGROUND_VOICES = [
+    "pf_dora", "pm_alex", "pm_santa", "af_heart", "af_bella", "af_sarah", "am_adam",
+    "am_michael", "bf_emma", "bm_george", "ef_dora", "em_alex", "if_sara", "im_nicola",
+]
+_BACKGROUND: list[np.ndarray] = []
+
+
+def _background() -> np.ndarray:
+    if not _BACKGROUND:
+        vecs = []
+        for v in BACKGROUND_VOICES:
+            try:
+                a = backend.speak("Bom dia, hoje vamos conversar um pouco sobre o trabalho e a vida.", v, 1.0)
+            except Exception:  # noqa: BLE001 voz que não baixou: segue com as outras
+                continue
+            vecs.append(live.speaker_embedding(_at_24k(a)))
+        if len(vecs) < 4:
+            raise HTTPException(503, "fundo de vozes indisponível")
+        _BACKGROUND.append(np.mean(vecs, axis=0))
+    return _BACKGROUND[0]
+
+
+def _at_24k(a: Audio) -> np.ndarray:
+    return _resample(a, 24000).samples.astype(np.float32)
+
+
+@app.post("/v1/voice/speakers", dependencies=[Depends(auth)])
+async def voice_speakers(body: SpeakersIn) -> dict:
+    """Separa a voz da pessoa nos trechos: nota de cada um, se é de outra pessoa ou
+    misturado, e (quando misturado) o áudio só com as partes dela."""
+    LAST_USE[0] = time.time()
+
+    def run() -> list[dict]:
+        bg = _background()
+        owner = [_at_24k(decode_audio(b)) for b in body.owner_b64]
+        clips = [_at_24k(decode_audio(b)) for b in body.clips_b64]
+        out = speakers.sort_clips(live.speaker_embedding, bg, owner, clips)
+        for a, r in zip(clips, out):
+            if r["mixed"]:
+                r["own_wav_b64"] = b64(Audio(speakers.cut(a, r["own"]), 24000).wav_bytes())
+            r.pop("own")
+        return out
+
+    try:
+        return {"clips": await run_in_threadpool(run)}
+    except NotImplementedError as e:
+        raise HTTPException(503, str(e)) from e
 
 
 @app.post("/v1/face/analyze", dependencies=[Depends(auth)])

@@ -198,3 +198,48 @@ def test_live_warmup_waits_for_idle_gpu(monkeypatch):
     m._warm_all(["live"])
     assert loaded and loaded[0] - m.LAST_USE[0] >= 0.3
     assert m.WARM["live"] == "pronto"
+
+
+def _tone(hz: float, secs: float) -> np.ndarray:
+    t = np.arange(int(24000 * secs)) / 24000
+    return (0.3 * np.sin(2 * np.pi * hz * t)).astype(np.float32)
+
+
+def _fake_embed(a: np.ndarray) -> np.ndarray:
+    # "Timbre" de brinquedo: quanto da energia está em 200 Hz e quanto em 600 Hz.
+    f = np.abs(np.fft.rfft(a))
+    hz = np.fft.rfftfreq(len(a), 1 / 24000)
+    lo, hi = f[(hz > 150) & (hz < 250)].sum(), f[(hz > 550) & (hz < 650)].sum()
+    r = lo / (lo + hi + 1e-9)
+    return np.array([r, 1 - r, 1.0])
+
+
+def test_speakers_split_owner_from_others():
+    from multua_inference import speakers
+
+    me, other = _tone(200, 3), _tone(600, 3)
+    out = speakers.sort_clips(_fake_embed, np.array([0.5, 0.5, 1.0]), [me], [me, other, np.concatenate([me, other])])
+    assert not out[0]["other"] and not out[0]["mixed"]
+    assert out[1]["other"]
+    assert out[2]["mixed"] and out[2]["own"][0][0] == 0
+    # Sem trechos marcados, a voz que domina é a da pessoa.
+    out = speakers.sort_clips(_fake_embed, np.array([0.5, 0.5, 1.0]), [], [me, me, other])
+    assert [r["other"] for r in out] == [False, False, True]
+
+
+def test_speakers_endpoint_returns_only_owner_audio_for_mixed(monkeypatch):
+    import multua_inference.app as appmod
+    from multua_inference.backends import Audio
+
+    monkeypatch.setattr(appmod.live, "speaker_embedding", _fake_embed)
+    monkeypatch.setattr(appmod, "_BACKGROUND", [np.array([0.5, 0.5, 1.0])])
+    wav = lambda a: base64.b64encode(Audio(a, 24000).wav_bytes()).decode()  # noqa: E731
+    me, other = _tone(200, 3), _tone(600, 3)
+    r = client.post(
+        "/v1/voice/speakers",
+        json={"owner_b64": [wav(me)], "clips_b64": [wav(other), wav(np.concatenate([me, other]))]},
+    )
+    assert r.status_code == 200, r.text
+    a, b = r.json()["clips"]
+    assert a["other"] and "own_wav_b64" not in a
+    assert b["mixed"] and len(base64.b64decode(b["own_wav_b64"])) < len(base64.b64decode(wav(np.concatenate([me, other]))))
